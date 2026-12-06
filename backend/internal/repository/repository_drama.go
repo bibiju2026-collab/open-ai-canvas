@@ -1213,6 +1213,19 @@ func (r *Repository) SaveDramaSegmentEdits(segment model.DramaSegment, fields ma
 }
 
 // PendingDramaSegments 返回待撰写提示词的段；按集与段序排列。
+// SegmentsAwaitingPrompt 返回等待撰写提示词的段：从未开始（空状态）或用户已请求（queued），
+// 且当前没有排队或生成中的提示词作业。用于恢复被取消后遗留的 queued 段。
+func (r *Repository) SegmentsAwaitingPrompt(projectID string) ([]model.DramaSegment, error) {
+	var segments []model.DramaSegment
+	err := r.db.Where(`project_id = ? AND prompt_status IN ? AND NOT EXISTS (
+		SELECT 1 FROM drama_jobs j
+		WHERE j.project_id = drama_segments.project_id AND j.kind = ? AND j.shot_id = drama_segments.id
+		AND j.status IN ?
+	)`, projectID, []string{"", model.DramaMediaQueued}, model.DramaJobSegmentPrompt, []string{model.DramaJobQueued, model.DramaJobRunning}).
+		Order("episode_id asc, segment_index asc").Limit(500).Find(&segments).Error
+	return segments, err
+}
+
 func (r *Repository) PendingDramaSegments(projectID string) ([]model.DramaSegment, error) {
 	var segments []model.DramaSegment
 	err := r.db.Where("project_id = ? AND prompt_status = ?", projectID, "").Order("episode_id asc, segment_index asc").Limit(500).Find(&segments).Error
