@@ -703,7 +703,7 @@ func (r *dramaRun) plan() error {
 		}
 	}
 	// 完整视频提示词只花文本费用，剧本一写好就撰写，不受手动生图放行限制。
-	segments, err := r.s.repo.PendingDramaSegments(r.project.ID)
+	segments, err := r.s.repo.SegmentsAwaitingPrompt(r.project.ID)
 	if err != nil {
 		return err
 	}
@@ -1341,19 +1341,7 @@ func (r *dramaRun) applyScript(job *model.DramaJob, task *model.Task) error {
 		}
 	}
 	episode.NovelDialogueMode = payload.NovelDialogueMode
-	if episode.NovelDialogueMode == production.NovelDialogueAdapted {
-		chapters, err := r.loadEpisodeSources(episode)
-		if err != nil {
-			return err
-		}
-		texts := make([]string, len(chapters))
-		for index, chapter := range chapters {
-			texts[index] = chapter.Text
-		}
-		if _, missing := production.CheckAdaptedDialogueSources(texts, scripted); len(missing) > 0 {
-			return &dramaTextOutputIssue{message: "改编台词需要本集原文中连续、可定位的 sourceQuote（1 至 300 字）：" + strings.Join(missing[:min(3, len(missing))], "、")}
-		}
-	}
+	// 改编模式的出处只作台词核对提示，不再阻断剧本落库：旁白与台词都允许改编，缺失出处会在「台词核对」里列出。
 	if payload.Rewrite != nil {
 		payload.Rewrite.runWhilePaused = job.RunWhilePaused
 	}
@@ -1809,7 +1797,7 @@ func (r *dramaRun) submitSegmentPrompt(job *model.DramaJob, reading *dramaSkillR
 	payload.Revision = segment.Revision
 	initial, _ := json.Marshal(payload)
 	job.PayloadJSON = string(initial)
-	if segment.PromptStatus != "" && !(payload.Rewrite != nil && segment.PromptStatus == model.DramaMediaQueued) && !(reading != nil && segment.PromptStatus == model.DramaMediaRunning) {
+	if segment.PromptStatus != "" && segment.PromptStatus != model.DramaMediaQueued && !(reading != nil && segment.PromptStatus == model.DramaMediaRunning) {
 		return nil, true, nil
 	}
 	shots, err := r.s.repo.DramaShots(segment.EpisodeID)
@@ -1968,6 +1956,12 @@ func (r *dramaRun) applySegmentPrompt(job *model.DramaJob, task *model.Task) err
 		}
 		return &dramaTextOutputIssue{message: fmt.Sprintf("视频提示词 %d 个字符，自动精简 %d 次后仍超过本段上限 %d 个字符，请手动精简或重新撰写", chars, payload.Condensed, payload.MaxChars), condenseExhausted: true}
 	}
+	cjkWarning := ""
+	if production.PromptIsH3Native(prompt) {
+		if outsiders := production.PromptCJKOutsideDialogue(prompt); len(outsiders) > 0 {
+			cjkWarning = "H3 提示词正文含中文（" + strings.Join(outsiders, "、") + "），请改成英文或重新撰写本段。"
+		}
+	}
 	fields["prompt_status"], fields["prompt_error"] = model.DramaMediaReady, ""
 	current, err := r.s.repo.DramaSegment(r.project.ID, job.ShotID)
 	if err != nil {
@@ -1990,6 +1984,14 @@ func (r *dramaRun) applySegmentPrompt(job *model.DramaJob, task *model.Task) err
 		if issue := production.SegmentDialogueIssue(segmentShots, prompt); issue != "" {
 			fields["prompt_status"] = model.DramaPromptConflict
 			fields["prompt_error"] = issue + "。新稿已保留，请核对后保存，或重新撰写本段。"
+		}
+	}
+	if cjkWarning != "" {
+		fields["prompt_status"] = model.DramaPromptConflict
+		if existing, _ := fields["prompt_error"].(string); existing != "" {
+			fields["prompt_error"] = existing + "；" + cjkWarning
+		} else {
+			fields["prompt_error"] = cjkWarning
 		}
 	}
 	if payload.Rewrite == nil {
