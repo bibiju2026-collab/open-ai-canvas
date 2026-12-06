@@ -208,6 +208,21 @@ type DramaSettings struct {
 	WorldNotes      string `json:"worldNotes,omitempty"`
 }
 
+// videoPromptProfile 根据当前视频模型选择提示词格式；未识别的模型沿用通用导演稿。
+// 只有 MiniMax H3 系列走 H3 原生格式，seedance 开头的模型走 Seedance 多模态，其余一律通用导演稿。
+func (s DramaSettings) videoPromptProfile() string {
+	video := s.Models.Video
+	value := strings.ToLower(strings.TrimSpace(video.Label + " " + video.ModelKey))
+	switch {
+	case strings.Contains(value, "minimax") && strings.Contains(value, "h3"):
+		return production.PromptProfileH3Native
+	case strings.HasPrefix(strings.ToLower(strings.TrimSpace(video.ModelKey)), "seedance"):
+		return production.PromptProfileSeedance
+	default:
+		return production.PromptProfileGeneric
+	}
+}
+
 // 剧情段视频衔接方式：tail_frame 第 2 段起用上一段视频的最后一帧做首帧，同集各段按顺序生成；
 // parallel 每段只按角色/场景参考图独立生成，同集各段同时提交，适合按班次批量出片的渠道。
 const (
