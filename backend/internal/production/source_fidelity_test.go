@@ -16,14 +16,15 @@ func TestAdaptedNovelRequiresLiteralSourceAnchors(t *testing.T) {
 		{Speaker: "他", Dialogue: "错过了。", SourceQuote: "关上。火车"},
 		{Speaker: "她", Dialogue: "你等等。", SourceQuote: "。"},
 		{Speaker: "她", Dialogue: "我走了。"},
+		{Speaker: "旁白", Dialogue: "天已经黑了。"},
 	}
 	selected, missing := CheckAdaptedDialogueSources(chapters, shots)
-	if selected != 5 || len(missing) != 3 || !strings.Contains(missing[0], "第4镜") {
+	if selected != 6 || len(missing) != 3 || !strings.Contains(missing[0], "第4镜") {
 		t.Fatalf("selected %d, invalid citations %v", selected, missing)
 	}
 	ctx := ScriptContext{Settings: Settings{NovelDialogueMode: NovelDialogueAdapted}, SourceFormat: SourceNovel}
 	adapted := ScriptSystemPrompt(SourceNovel, NovelDialogueAdapted) + ScriptPrompt(ctx)
-	if !strings.Contains(adapted, "有出处的口语化改编") || strings.Contains(adapted, "入选短句逐字引用") || !strings.Contains(adapted, "sourceQuote 必须逐字连续摘录") {
+	if !strings.Contains(adapted, "有出处的口语化改编") || strings.Contains(adapted, "入选短句逐字引用") || !strings.Contains(adapted, "每条人物对白的 sourceQuote 必须逐字连续摘录") || !strings.Contains(adapted, "旁白允许概括叙述") {
 		t.Fatalf("adaptation contract: %s", adapted)
 	}
 	for _, format := range []string{SourceScript, SourceStoryboard} {

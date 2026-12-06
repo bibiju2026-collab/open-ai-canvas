@@ -293,7 +293,7 @@ func ScriptSystemPrompt(sourceFormat, novelDialogueMode string) string {
 	role := "你是短剧导演兼分镜师。你把单集素材拆成可直接拍摄的镜头表，写清每镜的起幅与变化。"
 	if NormalizeSourceFormat(sourceFormat) == SourceNovel {
 		if novelDialogueMode == NovelDialogueAdapted {
-			return role + "依据原文事实把小说写成可表演的场次。对白允许口语化，每句提供可核对的原文出处，保持人物动机、信息边界和事件因果。" + jsonOnly
+			return role + "依据原文事实把小说写成可表演的场次。对白允许口语化，人物对白提供可核对的原文出处；旁白按原文事实概括，不要求逐字出处，保持人物动机、信息边界和事件因果。" + jsonOnly
 		}
 		return role + "小说按本集时长选取能推进冲突的情节，入选台词逐字摘自原文。用表演与画面承接叙述，计算对白和动作实际占用的时间。" + jsonOnly
 	}
@@ -310,7 +310,7 @@ func sourceFormatRules(format, novelDialogueMode string) string {
 	}
 	rules := "【素材类型】小说原文。按本集范围与时长选择前后有因果的事件。一件事讲清后接它引起的行动、决定或后果。重复或停顿改变了含义、关系或观众预期时，留足这一拍。\n"
 	if novelDialogueMode == NovelDialogueAdapted {
-		return rules + "对白采用有出处的口语化改编。把原作已经支持的事实交给此刻需要发问、回应或作决定的人说。可按处境调整措辞、称呼和停顿，说话人只能说当时知道或观察得到的事，保留关键事实、原意、归属和先后。每条对白或旁白的 sourceQuote 必须逐字连续摘录本集原文中支持这句话的一处，最长 300 字。无需出声时留空对白。\n"
+		return rules + "对白采用有出处的口语化改编。把原作已经支持的事实交给此刻需要发问、回应或作决定的人说。可按处境调整措辞、称呼和停顿，说话人只能说当时知道或观察得到的事，保留关键事实、原意、归属和先后。每条人物对白的 sourceQuote 必须逐字连续摘录本集原文中支持这句话的一处，最长 300 字。旁白允许概括叙述，不要求 sourceQuote，但只能使用原文已有的事实，不新增人物、因果或结论。无需出声时留空对白。\n"
 	}
 	return rules + "入选短句逐字引用，保留原说话人；旁白逐字摘自原文叙述。\n"
 }
@@ -350,6 +350,19 @@ func ScriptPrompt(ctx ScriptContext) string {
 		b.WriteString("【作品世界锚卡】\n" + ctx.WorldDirection + "\n")
 	}
 	b.WriteString(sourceFormatRules(format, settings.NovelDialogueMode))
+	if format == SourceNovel && settings.NovelDialogueMode == NovelDialogueAdapted {
+		speechRate := settings.Storyboard.SpeechRate
+		if speechRate <= 0 {
+			speechRate = DefaultCharsPerSecond
+		}
+		lineMax := settings.Storyboard.LineMaxRunes
+		if lineMax <= 0 {
+			lineMax = 16
+		}
+		targetDialogue := int(float64(settings.EpisodeSeconds) * speechRate)
+		capPercent := int(NarrationCapRatio(settings.Storyboard.Pacing) * 100)
+		fmt.Fprintf(&b, "【对白标准】本集约 %d 秒，语速按 %.1f 字/秒：人物对白目标不少于约 %d 字（约 %d 句）；旁白不超过有声内容的 %d%%；每段最多 1 个旁白镜，单句不超过 %d 字。优先把原文叙述改成画内对白；无词镜只用于必要留白。\n", settings.EpisodeSeconds, speechRate, targetDialogue, max(1, targetDialogue/max(1, lineMax)), capPercent, lineMax)
+	}
 	b.WriteString("【角色表】（name 必须从这里选；新出现的人物用其原文称呼）\n" + firstNonEmpty(ctx.CastSummary, "无") + "\n")
 	b.WriteString("【道具表】（props 只列本镜实际入画的关键物件，没有则给空数组。新道具用原文称呼）\n" + firstNonEmpty(ctx.PropSummary, "无") + "\n")
 	b.WriteString("【场景表】（scene 沿用场景名称或已登记别名，同一场使用同一名称。按原稿保留换场及明确的转场）\n" + firstNonEmpty(ctx.SceneSummary, "无") + "\n\n")

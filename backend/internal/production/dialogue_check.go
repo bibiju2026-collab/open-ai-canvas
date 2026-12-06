@@ -60,6 +60,10 @@ func CheckAdaptedDialogueSources(chapters []string, shots []ScriptShot) (int, []
 			continue
 		}
 		selected++
+		// 旁白本身就是对原文的概括，不要求逐字出处；人物对白仍需可定位的 sourceQuote。
+		if IsNarrator(shot.Speaker) {
+			continue
+		}
 		quote := strings.TrimSpace(shot.SourceQuote)
 		found := false
 		if dialogueKey(quote) != "" && utf8.RuneCountInString(quote) <= 300 {
@@ -303,4 +307,15 @@ func MissingDialogue(source, shots []DialogueLine, characters *CastIndex) []stri
 		}
 	}
 	return missing
+}
+
+// NarrationCapRatio 按镜头节奏给出旁白字数占比上限：快节奏更少旁白，慢节奏更宽容。
+func NarrationCapRatio(pacing string) float64 {
+	switch strings.TrimSpace(pacing) {
+	case PacingRapid, PacingFast:
+		return 0.2
+	case PacingRelaxed, PacingSlow:
+		return 0.4
+	}
+	return 0.3
 }
