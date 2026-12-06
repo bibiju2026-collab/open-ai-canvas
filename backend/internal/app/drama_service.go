@@ -1156,6 +1156,7 @@ func buildDramaSegmentDrafts(settings DramaSettings, meta dramaBibleMeta, shots 
 			PauseMs: settings.Storyboard.DialoguePauseMs(), CharsPerSecond: settings.Storyboard.CharsPerSecond(),
 			AverageShotSeconds: settings.Storyboard.AverageShotSeconds(),
 			Independent:        settings.parallelVideo(), Performance: settings.Storyboard.Performance, CameraMotion: settings.Storyboard.CameraMotion,
+			PromptProfile: settings.videoPromptProfile(),
 		}
 		if position > 0 {
 			input.NewScene = dramaSceneCut(shots, groupStart)

@@ -63,6 +63,8 @@ type SegmentPromptInput struct {
 	CameraMotion int
 	// MaxChars 是撰写正文的目标字符数上限（视频模型上限扣除系统追加的参考图说明与余量）；0 表示不限。
 	MaxChars int
+	// PromptProfile 是视频模型的提示词格式：h3-native / seedance-multimodal / generic。
+	PromptProfile string
 }
 
 const (
@@ -177,7 +179,7 @@ func SegmentVideoPrompt(in SegmentPromptInput) string {
 		audioMode = language + "旁白"
 	}
 	fmt.Fprintf(&b, "第%d段视频《%s》\n", in.Index+1, firstNonEmpty(in.Title, "剧情段"))
-	fmt.Fprintf(&b, "%s秒｜%s｜%s｜%s｜无字幕｜%d个镜头\n", secondsText(total+in.TrailingHandleMs), firstNonEmpty(in.AspectRatio, "9:16"), styleName, audioMode, len(in.Shots))
+	fmt.Fprintf(&b, "%s秒｜%s｜%s｜%s｜%d个镜头\n", secondsText(total+in.TrailingHandleMs), firstNonEmpty(in.AspectRatio, "9:16"), styleName, audioMode, len(in.Shots))
 
 	b.WriteString("\n【视觉与首帧】\n")
 	if len(in.Shots) > 0 {

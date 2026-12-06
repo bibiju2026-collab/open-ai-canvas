@@ -295,7 +295,7 @@ func TestSegmentVideoPrompt(t *testing.T) {
 		},
 	})
 	for _, want := range []string{
-		"第3段视频《神丹入腹》", "11.5秒｜9:16｜国漫3D｜中文对白｜无字幕｜2个镜头",
+		"第3段视频《神丹入腹》", "11.5秒｜9:16｜国漫3D｜中文对白｜2个镜头",
 		"视频请求将以第2段尾帧作首帧", "陆沉（参考图1）：18岁少年", "演武台（参考图2）：汉白玉浮空台", "陆沉：低沉青年音",
 		"【00.00—05.50秒｜镜头一：特写·推】", "85mm特写，随情绪推近。", "二狗：“张嘴！”",
 		"【05.50—11.50秒｜镜头二：中景】", "本镜从黑场淡入。", "作为第4段的接续基准",
@@ -341,7 +341,7 @@ func TestSegmentStyleLabelAndVisualDescription(t *testing.T) {
 		header, _, _ := strings.Cut(body, "\n")
 		_, body, _ = strings.Cut(body, "【视觉与首帧】\n")
 		visual, _, _ := strings.Cut(body, "\n【")
-		if header != "2秒｜9:16｜"+test.label+"｜静音画面｜无字幕｜1个镜头" || strings.Contains(visual, test.style) != test.inVisual || strings.Count(prompt, test.style) != 1 {
+		if header != "2秒｜9:16｜"+test.label+"｜静音画面｜1个镜头" || strings.Contains(visual, test.style) != test.inVisual || strings.Count(prompt, test.style) != 1 {
 			t.Fatalf("style misplaced or duplicated for %q: %s", test.label, prompt)
 		}
 	}
