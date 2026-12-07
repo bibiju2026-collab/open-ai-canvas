@@ -1341,7 +1341,19 @@ func (r *dramaRun) applyScript(job *model.DramaJob, task *model.Task) error {
 		}
 	}
 	episode.NovelDialogueMode = payload.NovelDialogueMode
-	// 改编模式的出处只作台词核对提示，不再阻断剧本落库：旁白与台词都允许改编，缺失出处会在「台词核对」里列出。
+	if episode.NovelDialogueMode == production.NovelDialogueAdapted {
+		chapters, err := r.loadEpisodeSources(episode)
+		if err != nil {
+			return err
+		}
+		texts := make([]string, len(chapters))
+		for index, chapter := range chapters {
+			texts[index] = chapter.Text
+		}
+		if _, missing := production.CheckAdaptedDialogueSources(texts, scripted); len(missing) > 0 {
+			return &dramaTextOutputIssue{message: "改编台词需要本集原文中连续、可定位的 sourceQuote（1 至 300 字）：" + strings.Join(missing[:min(3, len(missing))], "、")}
+		}
+	}
 	if payload.Rewrite != nil {
 		payload.Rewrite.runWhilePaused = job.RunWhilePaused
 	}
