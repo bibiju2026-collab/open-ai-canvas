@@ -312,10 +312,14 @@ func MissingDialogue(source, shots []DialogueLine, characters *CastIndex) []stri
 // NarrationCapRatio 按镜头节奏给出旁白字数占比上限：快节奏更少旁白，慢节奏更宽容。
 func NarrationCapRatio(pacing string) float64 {
 	switch strings.TrimSpace(pacing) {
-	case PacingRapid, PacingFast:
-		return 0.2
-	case PacingRelaxed, PacingSlow:
-		return 0.4
+	case PacingRapid:
+		return 0.05
+	case PacingFast:
+		return 0.10
+	case PacingRelaxed:
+		return 0.20
+	case PacingSlow:
+		return 0.25
 	}
-	return 0.3
+	return 0.15
 }
