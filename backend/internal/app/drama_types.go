@@ -208,6 +208,15 @@ type DramaSettings struct {
 	WorldNotes      string `json:"worldNotes,omitempty"`
 }
 
+// videoPromptProfile 根据当前剧情段实际选择的视频模型确定提示词格式。
+func videoPromptProfile(video DramaModelChoice) string {
+	value := strings.ToLower(strings.TrimSpace(video.Label + " " + video.ModelKey))
+	if strings.Contains(value, "minimax") && strings.Contains(value, "h3") {
+		return production.PromptProfileH3Native
+	}
+	return production.PromptProfileGeneric
+}
+
 // 剧情段视频衔接方式：tail_frame 第 2 段起用上一段视频的最后一帧做首帧，同集各段按顺序生成；
 // parallel 每段只按角色/场景参考图独立生成，同集各段同时提交，适合按班次批量出片的渠道。
 const (

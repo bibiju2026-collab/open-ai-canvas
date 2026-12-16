@@ -63,6 +63,10 @@ type SegmentPromptInput struct {
 	CameraMotion int
 	// MaxChars 是撰写正文的目标字符数上限（视频模型上限扣除系统追加的参考图说明与余量）；0 表示不限。
 	MaxChars int
+	// PromptProfile 是视频模型的提示词格式：h3-native / generic。
+	PromptProfile string
+	// H3PictureOffset 表示尾帧作为参考图时占据 Picture 1。
+	H3PictureOffset int
 }
 
 const (

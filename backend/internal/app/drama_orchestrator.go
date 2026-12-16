@@ -1901,7 +1901,8 @@ func (r *dramaRun) submitSegmentPrompt(job *model.DramaJob, reading *dramaSkillR
 			priorShots := drafts[position-1].input.Shots
 			previous = priorShots[len(priorShots)-1].ContinuityRecord()
 		}
-		profile, err := r.s.dramaVideoProfile(segmentVideoChoice(*segment, r.settings.Models.Video))
+		video := segmentVideoChoice(*segment, r.settings.Models.Video)
+		profile, err := r.s.dramaVideoProfile(video)
 		if err != nil {
 			return nil, false, err
 		}
@@ -1927,6 +1928,15 @@ func (r *dramaRun) submitSegmentPrompt(job *model.DramaJob, reading *dramaSkillR
 		draft.input.GenerateAudio = preview.GenerateAudio
 		draft.input.FirstFrame = !preview.TailFrameAsReference && (preview.FirstFramePending || preview.FirstFrameResourceID != "")
 		draft.input.TailFrameAsReference = preview.TailFrameAsReference
+		draft.input.PromptProfile = videoPromptProfile(video)
+		payload.H3Pictures = nil
+		if draft.input.PromptProfile == production.PromptProfileH3Native {
+			count := preview.h3PictureCount()
+			payload.H3Pictures = &count
+			if preview.TailFrameAsReference {
+				draft.input.H3PictureOffset = 1
+			}
+		}
 		maxChars, err := segmentPromptBudget(profile, preview)
 		if err != nil {
 			return nil, false, err
@@ -1944,7 +1954,6 @@ func (r *dramaRun) submitSegmentPrompt(job *model.DramaJob, reading *dramaSkillR
 		if err != nil {
 			return nil, false, err
 		}
-		video := segmentVideoChoice(*segment, r.settings.Models.Video)
 		method.focus = fmt.Sprintf("《%s》第 %d 段，%d 秒，共 %d 镜，视频模型 %s，运镜动感 %d/10。%s", draft.input.Title, draft.input.Index+1, seconds, len(draft.input.Shots), firstNonEmpty(video.Label, video.ModelKey, video.LogicalModelID), draft.input.CameraMotion, production.SegmentSoundDirection(draft.input.GenerateAudio, draft.input.SoundMode))
 		prompt := production.SegmentWriterPrompt(draft.input, previous, method.promptSkill())
 		if job.Attempt > 0 {
@@ -2021,6 +2030,11 @@ func (r *dramaRun) applySegmentPrompt(job *model.DramaJob, task *model.Task) err
 	if err := json.Unmarshal([]byte(job.PayloadJSON), &payload); err != nil {
 		return err
 	}
+	if payload.H3Pictures != nil {
+		if unknown := production.UnknownH3PictureReferences(prompt, *payload.H3Pictures); len(unknown) > 0 {
+			return &dramaTextOutputIssue{message: "H3 提示词引用了未发送的 " + strings.Join(unknown, "、") + "，请按实际附图重新撰写"}
+		}
+	}
 	if payload.MaxChars <= 0 || payload.MaxChars > dramaMaxSegmentPromptRunes {
 		payload.MaxChars = dramaMaxSegmentPromptRunes
 	}
@@ -2034,6 +2048,12 @@ func (r *dramaRun) applySegmentPrompt(job *model.DramaJob, task *model.Task) err
 			return err
 		}
 		return &dramaTextOutputIssue{message: fmt.Sprintf("视频提示词 %d 个字符，自动精简 %d 次后仍超过本段上限 %d 个字符，请手动精简或重新撰写", chars, payload.Condensed, payload.MaxChars), condenseExhausted: true}
+	}
+	cjkWarning := ""
+	if production.PromptIsH3Native(prompt) {
+		if outsiders := production.PromptCJKOutsideDialogue(prompt); len(outsiders) > 0 {
+			cjkWarning = "H3 提示词正文含中文（" + strings.Join(outsiders, "、") + "），请改成英文或重新撰写本段。"
+		}
 	}
 	fields["prompt_status"], fields["prompt_error"] = model.DramaMediaReady, ""
 	current, err := r.s.repo.DramaSegment(r.project.ID, job.ShotID)
@@ -2057,6 +2077,14 @@ func (r *dramaRun) applySegmentPrompt(job *model.DramaJob, task *model.Task) err
 		if issue := production.SegmentDialogueIssue(segmentShots, prompt); issue != "" {
 			fields["prompt_status"] = model.DramaPromptConflict
 			fields["prompt_error"] = issue + "。新稿已保留，请核对后保存，或重新撰写本段。"
+		}
+	}
+	if cjkWarning != "" {
+		fields["prompt_status"] = model.DramaPromptConflict
+		if existing, _ := fields["prompt_error"].(string); existing != "" {
+			fields["prompt_error"] = existing + "；" + cjkWarning
+		} else {
+			fields["prompt_error"] = cjkWarning
 		}
 	}
 	if payload.Rewrite == nil {

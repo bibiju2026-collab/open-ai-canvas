@@ -32,7 +32,8 @@ type dramaRevisionPayload struct {
 	Seconds           int    `json:"seconds,omitempty"`
 	ContentDurationMs int64  `json:"contentDurationMs,omitempty"`
 	// MaxChars 是本次撰稿的实际正文上限，已扣除请求头并受制作台字数上限约束。
-	MaxChars int `json:"maxChars,omitempty"`
+	MaxChars   int  `json:"maxChars,omitempty"`
+	H3Pictures *int `json:"h3Pictures,omitempty"`
 	// Condensed 是本次撰写已做的自动精简次数。
 	Condensed    int                       `json:"condensed,omitempty"`
 	Rewrite      *dramaRewriteSteps        `json:"rewrite,omitempty"`
@@ -389,6 +390,13 @@ func (preparation dramaSegmentPreparation) prepare(settings DramaSettings, draft
 			request.ReviewNotes = append(request.ReviewNotes, missingDialogue)
 		}
 	}
+	if videoPromptProfile(segmentVideoChoice(segment, settings.Models.Video)) == production.PromptProfileH3Native {
+		if unknown := production.UnknownH3PictureReferences(body, request.h3PictureCount()); len(unknown) > 0 {
+			request.UnknownReferences = unknown
+			request.Warning = "H3 提示词引用了未发送的 " + strings.Join(unknown, "、") + "，请调整后再生成"
+			return request, refs, audios, errors.New(request.Warning)
+		}
+	}
 	if unknown := production.UnknownReferenceTokens(body, len(request.References)); len(unknown) > 0 {
 		request.UnknownReferences = unknown
 		if request.ReferenceAttachmentsOnly {
@@ -575,6 +583,20 @@ func dramaImageReference(resource *model.Resource, name, role string) (map[strin
 		ref["role"] = role
 	}
 	return ref, nil
+}
+
+// H3 按实际发送顺序编号，独立首帧不占参考图位置。
+func (request DramaSegmentRequest) h3PictureCount() int {
+	n := 0
+	if request.TailFrameAsReference {
+		n++
+	}
+	for _, ref := range request.References {
+		if ref.Sent {
+			n++
+		}
+	}
+	return n
 }
 
 func (request DramaSegmentRequest) bindVideoReferences(metadata map[string]any) string {
