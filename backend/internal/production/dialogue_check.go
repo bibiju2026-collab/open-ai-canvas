@@ -316,6 +316,8 @@ func NarrationCapRatio(pacing string) float64 {
 		return 0.05
 	case PacingFast:
 		return 0.10
+	case PacingStandard:
+		return 0.15
 	case PacingRelaxed:
 		return 0.20
 	case PacingSlow:
