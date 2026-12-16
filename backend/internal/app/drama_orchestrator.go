@@ -1351,13 +1351,80 @@ func (r *dramaRun) applyScript(job *model.DramaJob, task *model.Task) error {
 			texts[index] = chapter.Text
 		}
 		if _, missing := production.CheckAdaptedDialogueSources(texts, scripted); len(missing) > 0 {
-			return &dramaTextOutputIssue{message: "改编台词需要本集原文中连续、可定位的 sourceQuote（1 至 300 字）：" + strings.Join(missing[:min(3, len(missing))], "、")}
+			wrong, err := r.crossEpisodeSourceQuotes(episode, scripted, texts)
+			if err != nil {
+				return &dramaSyncDeferred{err: err}
+			}
+			if len(wrong) > 0 {
+				return &dramaTextOutputIssue{message: "改编台词需要本集原文中连续、可定位的 sourceQuote（1 至 300 字）；以下引文出现在其他集：" + strings.Join(wrong[:min(3, len(wrong))], "、")}
+			}
+			// 本集完全找不到出处的台词视为改编改写，只进台词核对清单，不阻断落库。
 		}
 	}
 	if payload.Rewrite != nil {
 		payload.Rewrite.runWhilePaused = job.RunWhilePaused
 	}
 	return r.applyScriptShots(episode, scripted, production.ParseScriptCast(text), production.ParseScriptEpisode(text), false, payload.Rewrite)
+}
+
+// crossEpisodeSourceQuotes 返回本集找不到、但同项目其他集原文中能定位到的 sourceQuote。
+// 引到其他集的原文属于硬错误，仍然拒绝；本集完全找不到的改写台词只进台词核对，不阻断落库。
+func (r *dramaRun) crossEpisodeSourceQuotes(episode *model.DramaEpisode, shots []production.ScriptShot, current []string) ([]string, error) {
+	type pendingQuote struct {
+		label string
+		quote string
+	}
+	var pending []pendingQuote
+	for index, shot := range shots {
+		if strings.TrimSpace(shot.Dialogue) == "" || production.IsNarrator(shot.Speaker) {
+			continue
+		}
+		quote := strings.TrimSpace(shot.SourceQuote)
+		if quote == "" || utf8.RuneCountInString(quote) > 300 {
+			continue
+		}
+		found := false
+		for _, text := range current {
+			if strings.Contains(text, quote) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			pending = append(pending, pendingQuote{label: fmt.Sprintf("第%d镜 %s：%s", index+1, shot.Speaker, shot.Dialogue), quote: quote})
+		}
+	}
+	if len(pending) == 0 {
+		return nil, nil
+	}
+	episodes, err := r.s.repo.DramaEpisodes(episode.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	var wrong []string
+	seen := make(map[string]bool, len(pending))
+	for _, other := range episodes {
+		if other.ID == episode.ID {
+			continue
+		}
+		chapters, err := r.loadEpisodeSources(&other)
+		if err != nil {
+			continue
+		}
+		for _, item := range pending {
+			if seen[item.label] {
+				continue
+			}
+			for _, chapter := range chapters {
+				if strings.Contains(chapter.Text, item.quote) {
+					wrong = append(wrong, item.label)
+					seen[item.label] = true
+					break
+				}
+			}
+		}
+	}
+	return wrong, nil
 }
 
 // applyDirectStoryboard 用户上传的分镜能直接解析时跳过文本模型，镜头与台词原样入库。返回是否已处理。
