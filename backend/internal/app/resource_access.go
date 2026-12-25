@@ -129,6 +129,7 @@ func (s *Service) resolveResourceAccessWithStorage(resource *model.Resource, opt
 		now := time.Now().UTC()
 		access := &ResourceAccess{ResourceID: resource.ID, RequestedVariant: options.Variant, ActualVariant: assets.VariantOriginal, Delivery: assets.DeliveryProxy, IssuedAt: now, RefreshAt: now.Add(time.Hour), Revision: resource.ETag, URL: "/api/teams/" + url.PathEscape(teamID) + "/workspace/resources/" + url.PathEscape(resource.ID) + "/file"}
 		if options.Variant == assets.VariantThumbnail {
+			access.OriginalWidth, access.OriginalHeight = resource.Width, resource.Height
 			access.ActualVariant, access.FallbackReason = assets.ThumbnailVariant(resource)
 			access.Revision += ":" + resource.ThumbnailStatus
 			if access.ActualVariant == assets.VariantThumbnail {

@@ -544,6 +544,9 @@ export function ImageContent({
     const fitToImage = (element: HTMLImageElement, sourceSize?: { width?: number; height?: number }) => {
         // LibTV 已提供原图尺寸和节点尺寸；960px 缩略图不能反向覆盖这些数据。
         if (importedFromLibTV) return;
+        // 旧缓存或旧接口可能只给出预览地址，不能把缩略图尺寸写回已有的原图信息。
+        if (resourceVariant === "thumbnail" && node.metadata?.storageKey?.startsWith("resource:") &&
+            (!sourceSize?.width || !sourceSize.height) && node.metadata.naturalWidth && node.metadata.naturalHeight) return;
         const naturalWidth = sourceSize?.width || element.naturalWidth;
         const naturalHeight = sourceSize?.height || element.naturalHeight;
         if (!naturalWidth || !naturalHeight) return;

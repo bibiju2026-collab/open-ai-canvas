@@ -57,6 +57,8 @@ type ResourceAccess struct {
 	RefreshAt        time.Time       `json:"refreshAt"`
 	Revision         string          `json:"revision"`
 	FallbackReason   string          `json:"fallbackReason,omitempty"`
+	OriginalWidth    int             `json:"originalWidth,omitempty"`
+	OriginalHeight   int             `json:"originalHeight,omitempty"`
 }
 
 func AccessError(status int, reason, message string) *kernel.AppError {
@@ -160,6 +162,7 @@ func ResolveAccess(resource *model.Resource, setting storage.Settings, options A
 	}
 	objectKey := resource.ObjectKey
 	if options.Variant == VariantThumbnail {
+		access.OriginalWidth, access.OriginalHeight = resource.Width, resource.Height
 		access.ActualVariant, access.FallbackReason = ThumbnailVariant(resource)
 		if access.ActualVariant == VariantThumbnail {
 			objectKey = ThumbnailObjectKey(objectKey)

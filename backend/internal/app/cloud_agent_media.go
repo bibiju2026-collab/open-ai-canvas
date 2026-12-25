@@ -1267,6 +1267,15 @@ func createCloudAgentMediaNode(repo *repository.Repository, userID, canvasID str
 	replaced := false
 	for _, existing := range nodes {
 		if stringValue(existing["id"]) == a.NodeID {
+			// 草稿和正式提交都会重建 metadata。仅延续图片的布局设置，不带入旧任务和旧资源。
+			if descriptor.Type == "image" {
+				previous, _ := existing["metadata"].(map[string]any)
+				for _, key := range []string{"manualSize", "freeResize", "locked"} {
+					if previous[key] == true {
+						meta[key] = true
+					}
+				}
+			}
 			existing["metadata"] = meta
 			if task == nil {
 				existing["title"] = a.Title
@@ -1370,7 +1379,8 @@ func completeCloudAgentMediaNode(repo *repository.Repository, userID, canvasID, 
 				return "", err
 			}
 			meta["naturalWidth"], meta["naturalHeight"] = resource.Width, resource.Height
-			if resource.Width > 0 && resource.Height > 0 {
+			fixedImage := node["type"] == "image" && (meta["manualSize"] == true || meta["freeResize"] == true || meta["locked"] == true)
+			if !fixedImage && resource.Width > 0 && resource.Height > 0 {
 				if width, ok := node["width"].(float64); ok && width > 0 {
 					node["height"] = width * float64(resource.Height) / float64(resource.Width)
 				}

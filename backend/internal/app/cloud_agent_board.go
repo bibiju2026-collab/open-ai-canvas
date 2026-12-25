@@ -21,6 +21,7 @@ const (
 	cloudAgentBoardShotWidth   = 400.0
 	cloudAgentBoardShotHeight  = 225.0
 	cloudAgentBoardGap         = 32.0
+	cloudAgentBoardLabelGap    = 100.0 // 缩小时节点标题仍按屏幕像素绘制，给下一行留出标题空间。
 	cloudAgentBoardFramePad    = 24.0
 	cloudAgentBoardFrameHeader = 36.0
 )
@@ -220,7 +221,12 @@ func prepareCloudAgentBuildBoard(repo *repository.Repository, userID, canvasID s
 	}
 	mediaMetadata := func(nodeType, prompt string) map[string]any {
 		descriptor, _ := cloudAgentNodeCapabilityForType(nodeType)
-		return descriptor.Metadata(prompt)
+		meta := descriptor.Metadata(prompt)
+		if nodeType == "image" {
+			// 看板按格子排版，生成结果只替换内容。仍可手动拖动和缩放。
+			meta["manualSize"] = true
+		}
+		return meta
 	}
 	frameNode := func(id, title, color string, x, y, width, height float64) map[string]any {
 		return newNode(id, "frame", title, x, y, width, height, map[string]any{"frame": map[string]any{"collapsed": false, "expandedWidth": width, "expandedHeight": height, "color": color}})
@@ -252,7 +258,7 @@ func prepareCloudAgentBuildBoard(repo *repository.Repository, userID, canvasID s
 			continue
 		}
 		frameID := cloudAgentID(userID, fmt.Sprintf("board:%s:%s:assets:%s", canvasID, args.StoryboardNodeID, category.key))
-		height := cloudAgentBoardFrameHeader + cloudAgentBoardFramePad*2 + float64(len(members))*cloudAgentBoardAssetHeight + float64(len(members)-1)*cloudAgentBoardGap
+		height := cloudAgentBoardFrameHeader + cloudAgentBoardFramePad*2 + float64(len(members))*cloudAgentBoardAssetHeight + float64(len(members)-1)*cloudAgentBoardLabelGap
 		width := cloudAgentBoardAssetWidth + cloudAgentBoardFramePad*2
 		if !existing[frameID] {
 			add(frameNode(frameID, "资产 · "+category.label, "slate", columnX, originY, width, height))
@@ -262,7 +268,7 @@ func prepareCloudAgentBuildBoard(repo *repository.Repository, userID, canvasID s
 			asset := args.Assets[index]
 			metadata := mediaMetadata("image", asset.Prompt)
 			metadata["assetCategory"] = asset.Category
-			node := newNode(asset.ID, "image", asset.Title, columnX+cloudAgentBoardFramePad, originY+cloudAgentBoardFrameHeader+cloudAgentBoardFramePad+float64(position)*(cloudAgentBoardAssetHeight+cloudAgentBoardGap), cloudAgentBoardAssetWidth, cloudAgentBoardAssetHeight, metadata)
+			node := newNode(asset.ID, "image", asset.Title, columnX+cloudAgentBoardFramePad, originY+cloudAgentBoardFrameHeader+cloudAgentBoardFramePad+float64(position)*(cloudAgentBoardAssetHeight+cloudAgentBoardLabelGap), cloudAgentBoardAssetWidth, cloudAgentBoardAssetHeight, metadata)
 			node["parentId"] = frameID
 			add(node)
 			plan.Assets = append(plan.Assets, asset.ID)
@@ -303,7 +309,7 @@ func prepareCloudAgentBuildBoard(repo *repository.Repository, userID, canvasID s
 	}
 	if videos {
 		if cellHeight > 0 {
-			cellHeight += 16
+			cellHeight += cloudAgentBoardLabelGap
 		}
 		cellHeight += cloudAgentBoardShotHeight
 	}
@@ -320,7 +326,7 @@ func prepareCloudAgentBuildBoard(repo *repository.Repository, userID, canvasID s
 			if framed {
 				frameID = cloudAgentID(userID, fmt.Sprintf("board:%s:%s:act:%d", canvasID, args.StoryboardNodeID, groupIndex))
 				width := float64(columns)*cloudAgentBoardShotWidth + float64(columns-1)*cloudAgentBoardGap + cloudAgentBoardFramePad*2
-				height := float64(lines)*cellHeight + float64(lines-1)*cloudAgentBoardGap*2 + cloudAgentBoardFramePad*2 + cloudAgentBoardFrameHeader
+				height := float64(lines)*cellHeight + float64(lines-1)*cloudAgentBoardLabelGap + cloudAgentBoardFramePad*2 + cloudAgentBoardFrameHeader
 				if !existing[frameID] {
 					add(frameNode(frameID, group.label, cloudAgentBoardFrameColors[groupIndex%len(cloudAgentBoardFrameColors)], originX, cursorY, width, height))
 					plan.Counts["frames"]++
@@ -332,7 +338,7 @@ func prepareCloudAgentBuildBoard(repo *repository.Repository, userID, canvasID s
 				rowID := stringValue(row["id"])
 				shot := fmt.Sprintf("S%02d", rowPosition+1)
 				x := innerX + float64(position%cloudAgentBoardColumns)*(cloudAgentBoardShotWidth+cloudAgentBoardGap)
-				y := innerY + float64(position/cloudAgentBoardColumns)*(cellHeight+cloudAgentBoardGap*2)
+				y := innerY + float64(position/cloudAgentBoardColumns)*(cellHeight+cloudAgentBoardLabelGap)
 				if keyframes && stringValue(row["imageNodeId"]) == "" {
 					prompt := cloudAgentBoardRowPrompt(rows, rowPosition, "imageGenerationPrompt")
 					id := cloudAgentID(userID, fmt.Sprintf("board:%s:%s:keyframe:%s", canvasID, args.StoryboardNodeID, rowID))
@@ -353,7 +359,7 @@ func prepareCloudAgentBuildBoard(repo *repository.Repository, userID, canvasID s
 					id := cloudAgentID(userID, fmt.Sprintf("board:%s:%s:video:%s", canvasID, args.StoryboardNodeID, rowID))
 					videoY := y
 					if keyframes {
-						videoY = y + cloudAgentBoardShotHeight + 16
+						videoY = y + cloudAgentBoardShotHeight + cloudAgentBoardLabelGap
 					}
 					if prompt == "" {
 						plan.Missing = append(plan.Missing, shot+" 视频")
@@ -372,7 +378,7 @@ func prepareCloudAgentBuildBoard(repo *repository.Repository, userID, canvasID s
 					}
 				}
 			}
-			height := float64(lines)*cellHeight + float64(lines-1)*cloudAgentBoardGap*2
+			height := float64(lines)*cellHeight + float64(lines-1)*cloudAgentBoardLabelGap
 			if framed {
 				height += cloudAgentBoardFramePad*2 + cloudAgentBoardFrameHeader
 			}
