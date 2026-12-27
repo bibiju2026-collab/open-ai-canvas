@@ -153,6 +153,12 @@ func TestCloudAgentCharacterDraftUsesCanvasRolesAndProviderImageSlots(t *testing
 	if !strings.Contains(stringValue(metadata["composerContent"]), "@角色1") || strings.Contains(stringValue(metadata["composerContent"]), "@图片1") {
 		t.Fatalf("character draft kept provider slot labels: %#v", metadata["composerContent"])
 	}
+	if saved := cloudAgentMediaBatchNodePrompt(nodes[args.NodeID]); saved != metadata["composerContent"] || saved != metadata["prompt"] {
+		t.Fatalf("reloaded draft lost character labels: %q", saved)
+	}
+	if spec, ok := metadata["generationSpec"].(map[string]any); !ok || spec["prompt"] != metadata["composerContent"] {
+		t.Fatal("generationSpec and editor must preserve the same character labels")
+	}
 	if !strings.Contains(request.Prompt, "@图片1") || strings.Contains(request.Prompt, "@角色1") {
 		t.Fatalf("provider slot labels changed: %q", request.Prompt)
 	}

@@ -171,8 +171,7 @@ export function normalizeCanvasNodeMentionTokens(prompt: string, references: Can
     const active = references.filter((reference) => reference.active && !reference.assetId);
     return normalizeCharacterImageMentions(
         normalized,
-        active.filter((reference) => reference.kind === "image").length,
-        active.filter((reference) => reference.kind === "character").map((reference) => reference.label),
+        active.map((reference) => reference.label),
     );
 }
 
@@ -301,7 +300,8 @@ function rewriteCanvasPromptAfterReferenceChange(prompt: string, previousReferen
     if (!previousCanvasReferences.length || !canvasReferenceIdentityChanged(previousCanvasReferences, nextCanvasReferences)) return prompt;
 
     const nextByNodeId = new Map(nextCanvasReferences.map((reference) => [reference.nodeId, reference]));
-    let value = prompt;
+    // 先用变更前的槽位恢复旧合同的角色，再按节点 ID 跟随删除和排序。
+    let value = normalizeCanvasNodeMentionTokens(prompt, previousCanvasReferences);
     previousCanvasReferences.forEach((reference) => {
         const nodeToken = canvasNodeMentionToken(reference.nodeId);
         canvasResourceReferenceMentionTokens(reference).forEach((token) => {

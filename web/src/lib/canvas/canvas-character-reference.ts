@@ -19,11 +19,19 @@ export type CharacterBreakdown = {
     voiceTimbre: string;
 };
 
-export function normalizeCharacterImageMentions(prompt: string, imageCount: number, characterLabels: string[]) {
-    if (imageCount > 0 || !characterLabels.length) return prompt;
-    return prompt.replace(/@图片([1-9]\d*)(?![0-9])/g, (token, index: string) => {
-        const label = characterLabels[Number(index) - 1];
-        return label ? "@" + label : token;
+export function normalizeCharacterImageMentions(prompt: string, labels: string[]) {
+    if (!prompt.includes("@图片") || !labels.some((label) => label.startsWith("角色"))) return prompt;
+    // 旧 Agent 合同使用上游图片数组的编号。按当前共享槽位还原，不能按角色出现次序重排。
+    const slots = new Set(labels);
+    const images = labels.filter((label) => label.startsWith("图片"));
+    const mentions = new Set(prompt.match(/@(?:图片|角色)[1-9]\d*/g));
+    // 角色排在普通图片之前时，单独的 @图片1 也可能是旧式独立编号。仅在普通图片均有明确引用时消除歧义。
+    const allImagesMentioned = images.every((label) => mentions.has("@" + label));
+    return prompt.replace(/@图片([1-9]\d*)/g, (token, index: string) => {
+        const role = "角色" + index;
+        if (!slots.has(role) || slots.has("图片" + index)) return token;
+        if (images.length && (mentions.has("@" + role) || (Number(index) <= images.length && !allImagesMentioned))) return token;
+        return "@" + role;
     });
 }
 

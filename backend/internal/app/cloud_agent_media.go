@@ -1236,6 +1236,8 @@ func createCloudAgentMediaNode(repo *repository.Repository, userID, canvasID str
 	if err != nil {
 		return err
 	}
+	// 画布重载、换模型和重试优先读取 generationSpec。只在写入画布时恢复角色标签，保持上游任务的图片槽位不变。
+	spec.Prompt = cloudAgentMediaComposerPrompt(a.Prompt, refs)
 	meta, err := spec.NodeMetadata()
 	if err != nil {
 		return err
@@ -1247,8 +1249,6 @@ func createCloudAgentMediaNode(repo *repository.Repository, userID, canvasID str
 			meta["dramaRef"] = a.dramaVideo.Binding
 		}
 	}
-	meta["prompt"] = cloudAgentMediaComposerPrompt(a.Prompt, refs)
-	meta["composerContent"] = meta["prompt"]
 	if a.Mode == "audio" && len(a.AudioVoiceBindings) > 0 {
 		meta["audioVoiceBindings"] = a.AudioVoiceBindings
 	}
