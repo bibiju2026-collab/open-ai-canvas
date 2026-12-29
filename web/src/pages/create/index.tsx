@@ -3,9 +3,11 @@ import { captureSkillLibraryAccess, hasSkillLibraryAccess, isSkillLibraryAccessC
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { App, Button, Spin } from "antd";
 import { Tooltip } from "@/components/ui/base/tooltip";
-import { History, Maximize2, PenLine } from "lucide-react";
+import { History, Link2, Maximize2, PenLine } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { mediaParseQuery } from "@/services/api/media-parse";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
 
 import type { AssetLibraryPickerItem } from "@/components/assets/asset-library-picker-modal";
@@ -89,7 +91,7 @@ import {
     reconcileCreationTaskMessages,
     type PersistedCreationTask,
 } from "./creation-conversations";
-import { CreationComposer, CreationEmptySuggest, CreationHistoryDrawer, CreationMessageView, CreationModeCard, CreationWorkspaceToolbar, creationAssetCategoryLabels } from "./creation-workspace";
+import { CreationComposer, CreationEmptySuggest, CreationHistoryDrawer, CreationMessageView, CreationModeCard, CreationWorkspaceToolbar, StudioModePicker, creationAssetCategoryLabels } from "./creation-workspace";
 import { appendCreationReference, creationAttachmentFromResult, type CreationReferenceDrop } from "./creation-reference-drop";
 import { declaredInspirationSources } from "@/lib/inspirations/catalog";
 import { fillablePrompt } from "@/lib/inspirations/resolve";
@@ -155,7 +157,11 @@ export default function CreatePage() {
     const [openingCanvas, setOpeningCanvas] = useState(false);
     const openingCanvasRef = useRef(false);
     const brandName = useAppearanceStore((state) => state.appearance.brandName);
-    const themeHomeHeading = useThemePack()?.copy?.homeHeading;
+    const themePack = useThemePack();
+    const themeHomeHeading = themePack?.copy?.homeHeading;
+    const studioHome = themePack?.homeLayout === "studio" && !workspaceTeamId;
+    const [homeMode, setHomeMode] = useState<"generate" | "canvas">("generate");
+    const showCanvases = studioHome && homeMode === "canvas";
     const config = useEffectiveConfig();
     const composerPreferencesHydrated = useCreationPreferencesStore((state) => state.hydrated);
     const rememberMode = useCreationPreferencesStore((state) => state.rememberMode);
@@ -1662,6 +1668,7 @@ export default function CreatePage() {
         !attachments.some((attachment) => creationAttachmentKind(attachment) === "image") &&
         activeConversation.messages.some((message) => message.mode === "image" && message.status === "done" && (message.resultStorageKeys?.length || message.resultUrls?.length));
     const startPrompt = (nextMode: CreationMode, nextPrompt: string) => {
+        setHomeMode("generate");
         setAgentMode(false);
         selectMode(nextMode);
         setPrompt(nextPrompt);
@@ -1730,6 +1737,15 @@ export default function CreatePage() {
     };
 
     const showHistorySyncBanner = historySync.phase === "error" || historySync.phase === "conflict" || Boolean(historySync.unresolvedCount) || Boolean(historySync.message);
+    const studioModePicker = studioHome ? (
+        <StudioModePicker
+            active={agentMode ? "agent" : mode}
+            onChange={(next) => {
+                setAgentMode(next === "agent");
+                if (next !== "agent") selectMode(next);
+            }}
+        />
+    ) : null;
     const historyTrigger = (
         <button type="button" className="creation-history-entry" aria-label={t("create.page.viewHistory")} aria-expanded={historyOpen} onClick={() => setHistoryOpen(true)}>
             <History aria-hidden="true" />
@@ -1803,29 +1819,62 @@ export default function CreatePage() {
                                         <p>{t("create.page.subheading")}</p>
                                     </div>
                                 </header>
-                                <div className={cn("creation-composer-stage is-home-mode", agentMode && "is-agent-mode")}>
-                                    <CreationModeCard
-                                        mode={mode}
-                                        agentActive={agentMode}
-                                        headerAction={historyTrigger}
-                                        onAgentSelect={() => setAgentMode(true)}
-                                        onModeChange={(next) => {
-                                            setAgentMode(false);
-                                            selectMode(next);
-                                        }}
-                                    >
-                                        {agentMode ? (
-                                            <CreationAgentEntry />
-                                        ) : (
-                                            <div className="creation-empty-composer">
-                                                <CreationComposer {...composerProps} variant="empty" />
-                                            </div>
-                                        )}
-                                    </CreationModeCard>
+                                {studioHome ? (
+                                    <SegmentedControl<"generate" | "canvas">
+                                        className="studio-home-switch"
+                                        ariaLabel={t("create.page.launchpadLabel")}
+                                        value={homeMode}
+                                        onChange={setHomeMode}
+                                        options={[
+                                            { value: "generate", label: t("create.studio.generate") },
+                                            { value: "canvas", label: t("nav.tools.canvas") },
+                                        ]}
+                                    />
+                                ) : null}
+                                {showCanvases ? <CreationRecentCanvases onRequireLogin={() => openAuth()} /> : null}
+                                <div hidden={showCanvases} className={cn("creation-composer-stage is-home-mode", agentMode && "is-agent-mode")}>
+                                    {studioHome ? (
+                                        <div className="creation-mode-card studio-composer">
+                                            {agentMode ? (
+                                                <>
+                                                    <CreationAgentEntry />
+                                                    <footer className="studio-agent-dock">
+                                                        {studioModePicker}
+                                                        {historyTrigger}
+                                                    </footer>
+                                                </>
+                                            ) : (
+                                                <div className="creation-empty-composer">
+                                                    <CreationComposer {...composerProps} variant="empty" studio={{ modePicker: studioModePicker, history: historyTrigger, canUseSkills }} />
+                                                </div>
+                                            )}
+                                        </div>
+                                    ) : (
+                                        <CreationModeCard
+                                            mode={mode}
+                                            agentActive={agentMode}
+                                            headerAction={historyTrigger}
+                                            onAgentSelect={() => setAgentMode(true)}
+                                            onModeChange={(next) => {
+                                                setAgentMode(false);
+                                                selectMode(next);
+                                            }}
+                                        >
+                                            {agentMode ? (
+                                                <CreationAgentEntry />
+                                            ) : (
+                                                <div className="creation-empty-composer">
+                                                    <CreationComposer {...composerProps} variant="empty" />
+                                                </div>
+                                            )}
+                                        </CreationModeCard>
+                                    )}
                                 </div>
                             </section>
-                            {!workspaceTeamId && (
+                            {!workspaceTeamId && !showCanvases && <MediaParseShortcut />}
+                            {!workspaceTeamId && !showCanvases && (
                                 <CreationEmptySuggest
+                                    studio={studioHome}
                                     onStartPrompt={startPrompt}
                                     onRequireLogin={() => openAuth()}
                                     onOpenLibrary={() => {
@@ -1974,5 +2023,20 @@ export default function CreatePage() {
                 </Suspense>
             ) : null}
         </>
+    );
+}
+
+function MediaParseShortcut() {
+    const { t } = useTranslation();
+    const { data } = useQuery(mediaParseQuery);
+    if (!data?.enabled || !data.home) return null;
+    return (
+        <div className="mx-auto mt-4 flex justify-center">
+            <Link to="/toolbox/media-parse" className="inline-flex items-center gap-2 rounded-full border border-border bg-background px-4 py-2 text-sm text-foreground transition-colors hover:bg-muted">
+                <Link2 className="size-4 text-primary" aria-hidden="true" />
+                <span className="font-semibold">{t("nav.pageTitles.mediaParse")}</span>
+                <span className="text-muted-foreground">粘贴链接，提取素材</span>
+            </Link>
+        </div>
     );
 }

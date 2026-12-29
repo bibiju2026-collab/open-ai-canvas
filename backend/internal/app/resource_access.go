@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"net/url"
+	"os"
 	"strconv"
 	"time"
 
@@ -129,7 +130,6 @@ func (s *Service) resolveResourceAccessWithStorage(resource *model.Resource, opt
 		now := time.Now().UTC()
 		access := &ResourceAccess{ResourceID: resource.ID, RequestedVariant: options.Variant, ActualVariant: assets.VariantOriginal, Delivery: assets.DeliveryProxy, IssuedAt: now, RefreshAt: now.Add(time.Hour), Revision: resource.ETag, URL: "/api/teams/" + url.PathEscape(teamID) + "/workspace/resources/" + url.PathEscape(resource.ID) + "/file"}
 		if options.Variant == assets.VariantThumbnail {
-			access.OriginalWidth, access.OriginalHeight = resource.Width, resource.Height
 			access.ActualVariant, access.FallbackReason = assets.ThumbnailVariant(resource)
 			access.Revision += ":" + resource.ThumbnailStatus
 			if access.ActualVariant == assets.VariantThumbnail {
@@ -137,7 +137,7 @@ func (s *Service) resolveResourceAccessWithStorage(resource *model.Resource, opt
 			}
 			s.describePendingResourceThumbnail(resource, access)
 		}
-		return access, nil
+		return assets.AttachOriginalDimensions(access, resource), nil
 	}
 	var setting ossSettingValue
 	if resource.Provider != "local" {
@@ -202,6 +202,15 @@ func (s *Service) prepareResourceDelivery(userID string, resource *model.Resourc
 	switch access.ActualVariant {
 	case assets.VariantPlayback:
 		delivery.Stream, err = s.OpenResourcePlaybackRange(userID, resource.ID)
+		if err != nil && (errors.Is(err, ErrPlaybackNotReady) || errors.Is(err, os.ErrNotExist)) {
+			// 票据签发后副本被删除或状态回退时回退原件，不直接报错。
+			if stream, fallbackErr := s.openResourceRange(userID, resource, rangeHeader); fallbackErr == nil {
+				delivery.Stream = stream
+				access.ActualVariant = assets.VariantOriginal
+				access.FallbackReason = "playback_not_ready"
+				err = nil
+			}
+		}
 	case assets.VariantThumbnail:
 		thumbnail := *resource
 		thumbnail.ObjectKey = assets.ThumbnailObjectKey(resource.ObjectKey)
@@ -248,7 +257,10 @@ func (s *Service) officialResourceForUser(userID, resourceID string) (*model.Res
 	if officialErr == nil && !allowed {
 		allowed, officialErr = s.repo.RetainedOfficialResourceByUser(userID, resourceID)
 	}
-	if officialErr != nil || !allowed {
+	if officialErr != nil {
+		return nil, officialErr
+	}
+	if !allowed {
 		return nil, gorm.ErrRecordNotFound
 	}
 	return s.repo.Resource(resourceID)

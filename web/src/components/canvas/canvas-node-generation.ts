@@ -4,7 +4,7 @@ import { seedanceReferenceLabel } from "@/lib/seedance-video";
 import type { ReferenceImage } from "@/types/image";
 import type { ReferenceAudio, ReferenceVideo } from "@/types/media";
 import { CanvasNodeType, type CanvasConnection, type CanvasGenerationMode, type CanvasNodeData } from "@/types/canvas";
-import { getGenerationResourceNodes, getContextResourceNodes, getMentionResourceNodes, isCharacterEntityAsset } from "@/lib/canvas/canvas-resource-references";
+import { buildCanvasResourceInputResolver, getContextResourceNodes, getMentionResourceNodes, isCharacterEntityAsset } from "@/lib/canvas/canvas-resource-references";
 import { canvasNodeVideoPreviewUrl, canvasVideoAssetPreviewUrl } from "@/lib/canvas/canvas-media-preview";
 import { isNeutralColorGrade, resolveCanvasColorGradeReference } from "@/lib/canvas/canvas-color-grade";
 import { getNodeGenerationMode, getNodeResourceKind } from "@/lib/canvas/node-registry";
@@ -281,9 +281,11 @@ export function normalizeGenerationNodeMentionTokens(prompt: string, inputs: Nod
         const label = labelByNodeId.get(nodeId);
         return label ? `@${label}` : token;
     });
+    // 仅保留无普通图片时的既有别名；混合引用不能猜测旧的独立编号。
     return normalizeCharacterImageMentions(
         normalized,
-        slots.map(({ label }) => label),
+        slots.filter(({ input }) => input.type === "image").length,
+        slots.filter(({ input }) => input.type === "character").map(({ label }) => label),
     );
 }
 
@@ -346,8 +348,8 @@ function hasMentionBoundary(value: string, index: number) {
     return !char || !/[0-9]/.test(char);
 }
 
-export function buildNodeGenerationInputs(nodeId: string, nodes: CanvasNodeData[], connections: CanvasConnection[]): NodeGenerationInput[] {
-    return buildGenerationInputs(getGenerationResourceNodes(nodeId, nodes, connections), nodes, connections);
+export function buildNodeGenerationInputs(nodeId: string, nodes: CanvasNodeData[], connections: CanvasConnection[], resolve = buildCanvasResourceInputResolver(nodes, connections)): NodeGenerationInput[] {
+    return buildGenerationInputs(resolve(nodeId), nodes, connections);
 }
 
 function buildNodeMentionGenerationInputs(nodeId: string, nodes: CanvasNodeData[], connections: CanvasConnection[]): NodeGenerationInput[] {

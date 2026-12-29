@@ -201,40 +201,6 @@ jobs:
           EXPECTED_DIGESTS: ${{ matrix.image == 'open-ai-canvas-backend' && '2' || '1' }}
         run: bash .github/scripts/promote-image.sh
 
-  export-dev-images:
-    name: Export dev images for local upload
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/bibiju/dev' && needs.publish.result == 'success' }}
-    needs: [prepare, publish]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: read
-    strategy:
-      fail-fast: false
-      matrix:
-        image: [open-ai-canvas-backend, open-ai-canvas-web, open-ai-canvas-yingce-agent]
-    env:
-      IMAGE: ghcr.io/${{ needs.prepare.outputs.owner }}/${{ matrix.image }}:sha-${{ github.sha }}
-    steps:
-      - uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Export amd64 image archive
-        shell: bash
-        run: |
-          docker pull "$IMAGE"
-          mkdir -p export
-          docker save "$IMAGE" | gzip -1 > "export/${{ matrix.image }}-${GITHUB_SHA}.tar.gz"
-          sha256sum "export/${{ matrix.image }}-${GITHUB_SHA}.tar.gz" > "export/${{ matrix.image }}-${GITHUB_SHA}.tar.gz.sha256"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: dev-image-${{ matrix.image }}-${{ github.sha }}
-          path: export/*
-          if-no-files-found: error
-          retention-days: 2
-
   release:
     name: Publish release assets
     # 上游 checks 可能被跳过，默认的 success() 会因此连带跳过本任务，所以显式只看 publish 结果。

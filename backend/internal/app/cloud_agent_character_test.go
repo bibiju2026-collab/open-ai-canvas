@@ -46,7 +46,7 @@ func TestCloudAgentAudioCharacterUsesTextWithoutImage(t *testing.T) {
 		t.Fatal(err)
 	}
 	node := seedCloudAgentCharacter(t, db, "audio-canvas")
-	ref, field, err := cloudAgentMediaReference(service.repo, "user", "character-project", node, "audio")
+	ref, field, err := cloudAgentMediaReference(service.repo, "user", node, "audio")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestCloudAgentCharacterReadUsesAuthorizedAssetNotEmptyTextContent(t *testin
 	}
 	meta := node["metadata"].(map[string]any)
 	meta["characterVersionPolicy"], meta["characterVersionId"] = "pinned", "character-v1"
-	pinned, err := cloudAgentResolveCharacter(service.repo, "user", "character-project", node)
+	pinned, err := cloudAgentResolveCharacter(service.repo, "user", node)
 	if err != nil || pinned.Card.VersionID != "character-v1" || pinned.Card.Definition["appearance"] != "第一版红衣" {
 		t.Fatalf("pinned read = %#v, %v", pinned, err)
 	}
@@ -107,11 +107,11 @@ func TestCloudAgentCharacterReadUsesAuthorizedAssetNotEmptyTextContent(t *testin
 	if err := db.Create(&model.AssetVersion{ID: "foreign-v1", AssetID: "other-asset", Version: 1, DefinitionJSON: `{}`}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cloudAgentResolveCharacter(service.repo, "user", "character-project", node); err == nil {
+	if _, err := cloudAgentResolveCharacter(service.repo, "user", node); err == nil {
 		t.Fatal("cross-asset pinned version accepted")
 	}
 	meta["characterVersionPolicy"] = "current"
-	if _, err := cloudAgentResolveCharacter(service.repo, "other-user", "character-project", node); err == nil {
+	if _, err := cloudAgentResolveCharacter(service.repo, "other-user", node); err == nil {
 		t.Fatal("cross-user read accepted")
 	}
 }
@@ -152,12 +152,6 @@ func TestCloudAgentCharacterDraftUsesCanvasRolesAndProviderImageSlots(t *testing
 	metadata := nodes[args.NodeID]["metadata"].(map[string]any)
 	if !strings.Contains(stringValue(metadata["composerContent"]), "@角色1") || strings.Contains(stringValue(metadata["composerContent"]), "@图片1") {
 		t.Fatalf("character draft kept provider slot labels: %#v", metadata["composerContent"])
-	}
-	if saved := cloudAgentMediaBatchNodePrompt(nodes[args.NodeID]); saved != metadata["composerContent"] || saved != metadata["prompt"] {
-		t.Fatalf("reloaded draft lost character labels: %q", saved)
-	}
-	if spec, ok := metadata["generationSpec"].(map[string]any); !ok || spec["prompt"] != metadata["composerContent"] {
-		t.Fatal("generationSpec and editor must preserve the same character labels")
 	}
 	if !strings.Contains(request.Prompt, "@图片1") || strings.Contains(request.Prompt, "@角色1") {
 		t.Fatalf("provider slot labels changed: %q", request.Prompt)

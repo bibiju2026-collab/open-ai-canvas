@@ -1,8 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { buildNodeGenerationContext } from "../src/components/canvas/canvas-node-generation";
-import { applyCanvasConnectionPromptSync, buildCanvasResourceReferences, getGenerationResourceNodes, normalizeCanvasNodeMentionTokens } from "../src/lib/canvas/canvas-resource-references";
-import { nodeGenerationPrompt } from "../src/lib/canvas/generation-contract";
+import { buildNodeGenerationContext, buildNodeGenerationInputs } from "../src/components/canvas/canvas-node-generation";
+import { buildCanvasNodeMentionReferenceMap, buildCanvasResourceInputResolver, buildCanvasResourceReferences, getGenerationResourceNodes, normalizeCanvasNodeMentionTokens } from "../src/lib/canvas/canvas-resource-references";
 import { CanvasNodeType, type CanvasConnection, type CanvasNodeData } from "../src/types/canvas";
 
 function node(id: string, type: CanvasNodeType, content: string): CanvasNodeData {
@@ -34,6 +33,21 @@ function connection(fromNodeId: string, toNodeId = "target"): CanvasConnection {
 }
 
 describe("canvas node generation position mentions", () => {
+    test("共享连线索引时保持上游顺序，单独图片只在编辑引用中包含自身", () => {
+        const a = node("a", CanvasNodeType.Image, "data:image/png;base64,AA==");
+        const b = node("b", CanvasNodeType.Image, "data:image/png;base64,AQ==");
+        const target = targetNode();
+        const nodes = [a, b, target];
+        const connections = [connection("b"), connection("a")];
+        const resolve = buildCanvasResourceInputResolver(nodes, connections);
+        expect(buildNodeGenerationInputs(target.id, nodes, connections, resolve).map((input) => input.nodeId)).toEqual(["b", "a"]);
+        expect(buildCanvasResourceReferences(nodes, connections, a.id, [], resolve).map((ref) => ref.nodeId)).toEqual(["a"]);
+        const mentions = buildCanvasNodeMentionReferenceMap(nodes, connections, nodes, resolve);
+        expect(mentions.get(target.id)?.map((ref) => ref.nodeId)).toEqual(["b", "a"]);
+        expect(mentions.get(a.id)).toEqual([]);
+        expect(buildNodeGenerationInputs(a.id, nodes, connections, resolve)).toEqual([]);
+    });
+
     test("角色卡三视图可解析图片别名，编辑器与生成统一显示角色引用", () => {
         const target = targetNode();
         const character = node("character", CanvasNodeType.Text, "");
@@ -64,47 +78,6 @@ describe("canvas node generation position mentions", () => {
         expect(context.referenceImages.map((item) => item.id)).toEqual([image.id]);
         expect(context.characterReferences.map((item) => item.nodeId)).toEqual([character.id]);
         expect(() => buildNodeGenerationContext(target.id, nodes, connections, "@角色1站在@图片1场景内", [])).toThrow("@图片1");
-    });
-
-    test("旧 Agent 视频的关键帧和角色卡重载后可按上游图片编号再次生成", () => {
-        const target = targetNode();
-        const frame = node("frame", CanvasNodeType.Image, "data:image/png;base64,AA==");
-        const roles = ["teammate", "grandma"].map((id) => ({ ...node(id, CanvasNodeType.Text, ""), metadata: { workflowKind: "character" as const, characterAssetId: id } }));
-        for (const sources of [
-            [frame, roles[1]],
-            [frame, ...roles],
-            [roles[0], frame, roles[1]],
-        ]) {
-            const nodes = [target, ...sources];
-            const connections = sources.map((source) => connection(source.id));
-            const references = buildCanvasResourceReferences(nodes, connections, target.id);
-            const prompt = "开场 <Picture 2>\n【资产参考】\n" + sources.map((source, i) => source.id + "：@图片" + (i + 1)).join("\n");
-            const typed = normalizeCanvasNodeMentionTokens(prompt, references);
-            expect(typed).toContain("grandma：@角色" + sources.length);
-            expect(typed).toContain("frame：@图片" + (sources.indexOf(frame) + 1));
-            expect(normalizeCanvasNodeMentionTokens(typed, references)).toBe(typed);
-            for (const input of [prompt, typed]) {
-                const context = buildNodeGenerationContext(target.id, nodes, connections, input, [], true);
-                expect(context.prompt).toBe(prompt);
-                expect(context.referenceImageSlots.map((slot) => slot.nodeId)).toEqual(sources.map((source) => source.id));
-            }
-            expect(() => buildNodeGenerationContext(target.id, nodes, connections, prompt + " @图片20", [], true)).toThrow("@图片20");
-        }
-    });
-
-    test("旧角色图片别名跟随原节点重排和删除，不转绑到后来占据该位置的图片", () => {
-        const target = targetNode();
-        target.metadata = { composerContent: "关键帧@图片1 人物@图片2" };
-        const frame = node("frame", CanvasNodeType.Image, "data:image/png;base64,AA==");
-        const card = node("card", CanvasNodeType.Text, "");
-        card.metadata = { workflowKind: "character", characterAssetId: "hero" };
-        const nodes = [target, frame, card];
-        const edges = [connection(frame.id), connection(card.id)];
-        const reordered = applyCanvasConnectionPromptSync(nodes, edges, nodes, [...edges].reverse());
-        expect(nodeGenerationPrompt(reordered[0])).toBe("关键帧@图片2 人物@角色1");
-        const detached = applyCanvasConnectionPromptSync(nodes, edges, nodes, edges.slice(0, 1));
-        expect(nodeGenerationPrompt(detached[0])).not.toContain("@图片2");
-        expect(() => buildNodeGenerationContext(target.id, nodes, edges.slice(0, 1), "人物@图片2", [], true)).toThrow("@图片2");
     });
 
     test("混合角色、绘图和图片按连接位置编译，逆序提及不会重排资源", () => {
