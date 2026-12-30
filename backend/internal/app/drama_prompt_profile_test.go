@@ -59,3 +59,43 @@ func TestVideoPromptProfile(t *testing.T) {
 		}
 	}
 }
+
+func TestH3SubmissionPromptOmitsChineseHeader(t *testing.T) {
+	req := DramaSegmentRequest{
+		Header:                   "无背景音乐。\n【作品世界锚卡】\n中国宋代背景\n随附参考图：林冲",
+		ReferenceAttachmentsOnly: true,
+		FirstFrameResourceID:     "kf-1",
+		References: []DramaSegmentReference{
+			{Label: "参考图1", Name: "林冲", CastID: "c1", ResourceID: "r1", Sent: true},
+		},
+	}
+
+	h3Body := "subject_definitions: <Subject 1> is Lin Chong from <Picture 1>.\nsummary: A quiet snowy night.\nretention_analysis: <Subject 1>: fully_preserved.\ndetailed_description: [Shot 1] Static wide shot.\noverall_soundscape: Wind blowing.\nnon_diegetic_music: N/A"
+	metaH3 := map[string]any{}
+	gotH3 := req.submissionPrompt(model.DramaSegment{VideoPrompt: h3Body}, metaH3)
+	if gotH3 != h3Body {
+		t.Fatalf("H3 submission prompt should omit Chinese header, got:\n%s", gotH3)
+	}
+	if strings.Contains(gotH3, "作品世界锚卡") || strings.Contains(gotH3, "无背景音乐") {
+		t.Fatalf("H3 submission prompt leaked Chinese header: %s", gotH3)
+	}
+	if metaH3["videoStartFrameNodeId"] != "first-frame" {
+		t.Fatalf("expected videoStartFrameNodeId=first-frame, got %v", metaH3["videoStartFrameNodeId"])
+	}
+	if _, ok := metaH3[dramaReferenceBindingsKey]; !ok {
+		t.Fatalf("expected dramaReferenceBindings metadata to stay populated")
+	}
+	if _, ok := metaH3[dramaAttachmentHeaderKey]; ok {
+		t.Fatalf("expected dramaAttachmentHeader to be omitted for H3 native body")
+	}
+
+	genericBody := "第1段视频《测试》\n镜头一：林冲站在雪地里。"
+	metaGeneric := map[string]any{}
+	gotGeneric := req.submissionPrompt(model.DramaSegment{VideoPrompt: genericBody}, metaGeneric)
+	if !strings.Contains(gotGeneric, "无背景音乐") || !strings.Contains(gotGeneric, "作品世界锚卡") || !strings.Contains(gotGeneric, genericBody) {
+		t.Fatalf("non-H3 prompt should preserve Chinese header, got:\n%s", gotGeneric)
+	}
+	if metaGeneric[dramaAttachmentHeaderKey] != req.Header {
+		t.Fatalf("expected dramaAttachmentHeader preserved for non-H3 model")
+	}
+}

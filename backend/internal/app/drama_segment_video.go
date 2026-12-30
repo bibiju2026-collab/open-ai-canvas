@@ -746,8 +746,13 @@ func (request DramaSegmentRequest) bindVideoReferences(metadata map[string]any) 
 }
 
 func (request DramaSegmentRequest) submissionPrompt(segment model.DramaSegment, metadata map[string]any) string {
-	body := firstNonEmpty(segment.VideoPromptOverride, segment.VideoPrompt)
-	return strings.TrimSpace(request.bindVideoReferences(metadata) + "\n\n" + body)
+	header := request.bindVideoReferences(metadata)
+	body := strings.TrimSpace(firstNonEmpty(segment.VideoPromptOverride, segment.VideoPrompt))
+	if production.PromptIsH3Native(body) {
+		delete(metadata, dramaAttachmentHeaderKey)
+		return body
+	}
+	return strings.TrimSpace(header + "\n\n" + body)
 }
 
 var errDramaVideoWaiting = errors.New("正在等待本段视频的生成条件")
