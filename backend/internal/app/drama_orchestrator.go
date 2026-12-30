@@ -2472,9 +2472,6 @@ func (r *dramaRun) submitSegmentPrompt(job *model.DramaJob, reading *dramaSkillR
 		}
 		// 文本模型数字数常常超出要求，写作目标比硬上限再留一成；硬上限在结果回写时校验。
 		draft.input.MaxChars = maxChars * 9 / 10
-		payload.Seconds, payload.MaxChars, payload.Condensed = seconds, maxChars, 0
-		encoded, _ := json.Marshal(payload)
-		job.PayloadJSON = string(encoded)
 		modelChoice, skillRef := r.settings.Models.textFor(DramaStepPrompt), r.settings.PromptSkill
 		if payload.Rewrite != nil {
 			modelChoice, skillRef = payload.Rewrite.Prompt.Model, payload.Rewrite.Prompt.Skill
@@ -2483,6 +2480,11 @@ func (r *dramaRun) submitSegmentPrompt(job *model.DramaJob, reading *dramaSkillR
 		if err != nil {
 			return nil, false, dramaReject(err)
 		}
+		omitNarration := production.WritingSkillOmitsNarrationDialogue(method.skill)
+		draft.input.OmitNarrationDialogue = omitNarration
+		payload.Seconds, payload.MaxChars, payload.Condensed, payload.OmitNarrationDialogue = seconds, maxChars, 0, omitNarration
+		encoded, _ := json.Marshal(payload)
+		job.PayloadJSON = string(encoded)
 		method.focus = fmt.Sprintf("《%s》第 %d 段，%d 秒，共 %d 镜，视频模型 %s，运镜动感 %d/10。%s", draft.input.Title, draft.input.Index+1, seconds, len(draft.input.Shots), firstNonEmpty(video.Label, video.ModelKey, video.LogicalModelID), draft.input.CameraMotion, production.SegmentSoundDirection(draft.input.GenerateAudio, draft.input.SoundMode))
 		prompt := production.SegmentWriterPrompt(draft.input, previous, method.promptSkill())
 		if job.Attempt > 0 {
@@ -2617,6 +2619,9 @@ func (r *dramaRun) applySegmentPrompt(job *model.DramaJob, task *model.Task) err
 		var segmentShots []production.SegmentShot
 		for _, shot := range shots {
 			if shot.SegmentIndex == current.SegmentIndex {
+				if payload.OmitNarrationDialogue && production.IsNarrator(shot.Speaker) {
+					continue
+				}
 				segmentShots = append(segmentShots, production.SegmentShot{Speaker: shot.Speaker, Dialogue: shot.Dialogue})
 			}
 		}

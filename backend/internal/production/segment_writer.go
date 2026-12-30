@@ -81,7 +81,8 @@ func SegmentWriterPrompt(in SegmentPromptInput, previousEnding string, skill *Wr
 		}
 	}
 	b.WriteString(segmentReferenceRules(profile, available, attachments, in.H3PictureOffset))
-	b.WriteString(segmentOutputContract(profile))
+	omitNarration := in.OmitNarrationDialogue || WritingSkillOmitsNarrationDialogue(skill)
+	b.WriteString(segmentOutputContract(profile, omitNarration))
 	if in.continuesToNextSegment() {
 		b.WriteString("末镜须保留素材稿指定的收势时长与结束状态。收势计入镜内，若台词还在说，口型与声音持续到句末。\n")
 	}
@@ -147,9 +148,51 @@ func segmentReferenceRules(profile string, available, attachments []string, pict
 	}
 }
 
-func segmentOutputContract(profile string) string {
+// WritingSkillOmitsNarrationDialogue 读取技能 YAML frontmatter 中的 omit_narration_dialogue 开关。
+// 任意改名、复制或替换技能均按该字段生效，不依赖技能名称。
+func WritingSkillOmitsNarrationDialogue(skill *WritingSkill) bool {
+	if skill == nil {
+		return false
+	}
+	text := skill.Content
+	if (strings.TrimSpace(text) == "" || strings.HasPrefix(strings.TrimSpace(text), "{writing-skill-")) && len(skill.Files) > 0 {
+		text = skill.Files[0].Content
+	}
+	text = strings.TrimPrefix(text, "\ufeff")
+	text = strings.TrimLeft(text, "\r\n \t")
+	if !strings.HasPrefix(text, "---") {
+		return false
+	}
+	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+	if strings.TrimSpace(lines[0]) != "---" {
+		return false
+	}
+	for _, line := range lines[1:] {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "---" || trimmed == "..." {
+			break
+		}
+		key, val, ok := strings.Cut(trimmed, ":")
+		if !ok || !strings.EqualFold(strings.TrimSpace(key), "omit_narration_dialogue") {
+			continue
+		}
+		if hash := strings.Index(val, "#"); hash >= 0 {
+			val = val[:hash]
+		}
+		val = strings.TrimSpace(val)
+		val = strings.Trim(val, `"'`)
+		return strings.EqualFold(strings.TrimSpace(val), "true")
+	}
+	return false
+}
+
+func segmentOutputContract(profile string, omitNarration bool) string {
 	switch normalizedPromptProfile(profile) {
 	case PromptProfileH3Native:
+		dialogueRule := "定稿台词和旁白逐字放进 <d>[Chinese] ...</d>；画外音保持画外；无词镜按动作执行。"
+		if omitNarration {
+			dialogueRule = "仅画内角色对白逐字放进 <d>[Chinese] ...</d>；旁白、心声及画外音留给后期配音，严禁写入 <d> 或让角色开口，保留对应镜长、正脸静默表演与环境音效。"
+		}
 		return `【输出格式】
 只输出 H3 原生提示词，不输出中文导演稿。
 本段有可发送参考图时，用 Ref2VA 六段式：
@@ -170,13 +213,17 @@ non_diegetic_music: ...
 
 【硬性规则】
 镜序、时间码、可见主体、机位和转场以素材稿为准，但只写进 H3 字段，不写中文段头、参数行或【起—止秒｜镜头名】。
-定稿台词和旁白逐字放进 <d>[Chinese] ...</d>；画外音保持画外；无词镜按动作执行。
+` + dialogueRule + `
 overall_soundscape 不含台词、不含配乐；无配乐写 non_diegetic_music: N/A。
 正文不要提屏幕文字、配乐或声音开关。
 画幅、时长、参考图数量由站内参数传入，不写进正文。
 `
 	default:
-		return `【输出格式】
+		extra := ""
+		if omitNarration {
+			extra = "\n旁白、心声及画外音留给后期配音，正文中不输出旁白或画外音台词，仅保留对应镜长、人物静默表演与画内角色对白。\n"
+		}
+		return extra + `【输出格式】
 沿用素材稿的段标题，下一行逐字复制参数行。按需在段首交代共用的空间、光线、造型与声源。各镜以【起—止秒｜镜头名】开头。
 
 【硬性规则】

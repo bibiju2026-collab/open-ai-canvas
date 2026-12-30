@@ -101,3 +101,97 @@ func TestCleanWrittenPromptUnescapesDialogueTags(t *testing.T) {
 		t.Fatalf("dialogue tags not unescaped: %q", got)
 	}
 }
+
+func TestWriteSegmentSoundSectionIncludesNarrationOnlyVoices(t *testing.T) {
+	baseRefs := []SegmentReference{
+		{Kind: "character", Name: "林冲", Voice: "low resonant male voice"},
+		{Kind: "character", Name: "陆谦", Voice: "smooth male voice"},
+	}
+	attributed := SegmentPromptInput{
+		Title:         "测试",
+		GenerateAudio: true,
+		SoundMode:     SoundOnSet,
+		References:    baseRefs,
+		Shots: []SegmentShot{
+			{DurationMs: 5000, Speaker: "旁白", Dialogue: "不知娘子如今过得可好。", Action: "林冲望着风雪。【声音归属：林冲｜心声｜低沉男声，闭口不跟读】"},
+		},
+	}
+	out := SegmentVideoPrompt(attributed)
+	if !strings.Contains(out, "画内发话时口型与台词同步，画外声源保持画外。") {
+		t.Fatalf("attributed narration-only segment missing off-screen voice rule: %s", out)
+	}
+	if !strings.Contains(out, "林冲：low resonant male voice") {
+		t.Fatalf("attributed narration-only segment missing owner voice line: %s", out)
+	}
+	if strings.Contains(out, "陆谦：smooth male voice") {
+		t.Fatalf("attributed narration-only segment leaked unrelated character voice: %s", out)
+	}
+
+	generic := attributed
+	generic.Shots = []SegmentShot{{DurationMs: 5000, Speaker: "旁白", Dialogue: "风停了。"}}
+	if got := SegmentVideoPrompt(generic); strings.Contains(got, "low resonant male voice") || strings.Contains(got, "smooth male voice") {
+		t.Fatalf("unattributed narration should omit character voice lines: %s", got)
+	}
+
+	omit := attributed
+	omit.OmitNarrationDialogue = true
+	if got := SegmentVideoPrompt(omit); strings.Contains(got, "low resonant male voice") {
+		t.Fatalf("omit narration mode should omit character voice line: %s", got)
+	}
+
+	silent := attributed
+	silent.GenerateAudio = false
+	if got := SegmentVideoPrompt(silent); strings.Contains(got, "low resonant male voice") {
+		t.Fatalf("silent segment should omit voice line: %s", got)
+	}
+
+	noSpeech := attributed
+	noSpeech.Shots = []SegmentShot{{DurationMs: 5000}}
+	if got := SegmentVideoPrompt(noSpeech); strings.Contains(got, "low resonant male voice") {
+		t.Fatalf("no-speech segment should omit voice line: %s", got)
+	}
+}
+
+func TestWritingSkillOmitsNarrationDialogueAndContract(t *testing.T) {
+	cases := []struct {
+		name  string
+		skill *WritingSkill
+		want  bool
+	}{
+		{"nil", nil, false},
+		{"renamed true", &WritingSkill{Name: "随便改的名字", Content: "---\nname: 任意名\nomit_narration_dialogue: true\n---\n正文"}, true},
+		{"quoted with comment", &WritingSkill{Content: "\ufeff---\nomit_narration_dialogue: \"true\" # post TTS\n---\n正文"}, true},
+		{"placeholder falls back to Files", &WritingSkill{Content: "{writing-skill-abc}", Files: []WritingSkillFile{{Path: "SKILL.md", Content: "---\nomit_narration_dialogue: true\n---\n正文"}}}, true},
+		{"explicit false", &WritingSkill{Content: "---\nomit_narration_dialogue: false\n---\n正文"}, false},
+		{"absent", &WritingSkill{Content: "---\nname: normal\n---\n正文"}, false},
+		{"body mention ignored", &WritingSkill{Content: "---\nname: normal\n---\nomit_narration_dialogue: true"}, false},
+	}
+	for _, tc := range cases {
+		if got := WritingSkillOmitsNarrationDialogue(tc.skill); got != tc.want {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		}
+	}
+
+	in := SegmentPromptInput{
+		Title:         "测试",
+		Count:         1,
+		GenerateAudio: true,
+		SoundMode:     SoundOnSet,
+		PromptProfile: PromptProfileH3Native,
+		Shots:         []SegmentShot{{DurationMs: 5000, Speaker: "旁白", Dialogue: "心声内容。"}},
+	}
+	omitSkill := &WritingSkill{Name: "任意改名", Content: "---\nname: x\nomit_narration_dialogue: true\n---\n"}
+	h3 := SegmentWriterPrompt(in, "", omitSkill)
+	if !strings.Contains(h3, "旁白、心声及画外音留给后期配音，严禁写入 <d>") {
+		t.Fatalf("H3 contract did not switch for omit_narration_dialogue: %s", h3)
+	}
+	if strings.Contains(h3, "定稿台词和旁白逐字放进 <d>[Chinese] ...</d>") {
+		t.Fatalf("H3 contract still mandates narration inside <d>: %s", h3)
+	}
+
+	in.PromptProfile = PromptProfileGeneric
+	generic := SegmentWriterPrompt(in, "", omitSkill)
+	if !strings.Contains(generic, "旁白、心声及画外音留给后期配音") {
+		t.Fatalf("generic contract did not append omit narration note: %s", generic)
+	}
+}

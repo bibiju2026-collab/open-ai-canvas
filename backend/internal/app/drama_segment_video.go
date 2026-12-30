@@ -32,7 +32,8 @@ type dramaRevisionPayload struct {
 	ContentDurationMs int64  `json:"contentDurationMs,omitempty"`
 	// MaxChars 是本次撰稿的实际正文上限，已扣除请求头并受制作台字数上限约束。
 	MaxChars   int  `json:"maxChars,omitempty"`
-	H3Pictures *int `json:"h3Pictures,omitempty"`
+	H3Pictures            *int `json:"h3Pictures,omitempty"`
+	OmitNarrationDialogue bool `json:"omitNarrationDialogue,omitempty"`
 	// Condensed 是本次撰写已做的自动精简次数。
 	Condensed          int                       `json:"condensed,omitempty"`
 	JSONRepaired       int                       `json:"jsonRepaired,omitempty"`

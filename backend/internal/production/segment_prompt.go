@@ -67,6 +67,8 @@ type SegmentPromptInput struct {
 	PromptProfile string
 	// H3PictureOffset 表示尾帧作为参考图时占据 Picture 1。
 	H3PictureOffset int
+	// OmitNarrationDialogue 为 true 时，旁白、心声及画外音留给后期配音，不写入视频提示词正文。
+	OmitNarrationDialogue bool
 }
 
 const (
@@ -371,15 +373,63 @@ func segmentReferenceVisualCue(ref SegmentReference, imageCue, textCue string) s
 
 func writeSegmentSoundSection(b *strings.Builder, in SegmentPromptInput, speech segmentSpeechSummary, characters []SegmentReference) {
 	b.WriteString("\n【声音】\n" + SegmentSoundDirection(in.GenerateAudio, in.SoundMode) + "\n")
-	if !in.GenerateAudio || in.SoundMode == SoundSilent || !speech.characterSpeech {
+	if !in.GenerateAudio || in.SoundMode == SoundSilent {
+		return
+	}
+	if speech.characterSpeech {
+		b.WriteString("画内发话时口型与台词同步，画外声源保持画外。\n")
+		for _, ref := range characters {
+			if voice := strings.TrimSpace(ref.Voice); voice != "" {
+				b.WriteString(ref.Name + "：" + voice + "\n")
+			}
+		}
+		return
+	}
+	if !speech.narration || in.OmitNarrationDialogue {
+		return
+	}
+	owners := narrationAttributedOwners(in.Shots)
+	if len(owners) == 0 {
+		return
+	}
+	var matched []SegmentReference
+	for _, ref := range characters {
+		if owners[NormalizeName(ref.Name)] && strings.TrimSpace(ref.Voice) != "" {
+			matched = append(matched, ref)
+		}
+	}
+	if len(matched) == 0 {
 		return
 	}
 	b.WriteString("画内发话时口型与台词同步，画外声源保持画外。\n")
-	for _, ref := range characters {
-		if voice := strings.TrimSpace(ref.Voice); voice != "" {
-			b.WriteString(ref.Name + "：" + voice + "\n")
+	for _, ref := range matched {
+		b.WriteString(ref.Name + "：" + strings.TrimSpace(ref.Voice) + "\n")
+	}
+}
+
+func narrationAttributedOwners(shots []SegmentShot) map[string]bool {
+	owners := map[string]bool{}
+	for _, shot := range shots {
+		if strings.TrimSpace(shot.Dialogue) == "" {
+			continue
+		}
+		if speaker := strings.TrimSpace(shot.Speaker); speaker != "" && !IsNarrator(speaker) {
+			continue
+		}
+		_, rest, ok := strings.Cut(shot.Action, "【声音归属：")
+		if !ok {
+			continue
+		}
+		block, _, ok := strings.Cut(rest, "】")
+		if !ok {
+			continue
+		}
+		owner := strings.TrimSpace(strings.Split(strings.ReplaceAll(block, "|", "｜"), "｜")[0])
+		if key := NormalizeName(owner); key != "" {
+			owners[key] = true
 		}
 	}
+	return owners
 }
 
 func writeSegmentShots(b *strings.Builder, in SegmentPromptInput) {

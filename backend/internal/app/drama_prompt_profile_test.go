@@ -99,3 +99,96 @@ func TestH3SubmissionPromptOmitsChineseHeader(t *testing.T) {
 		t.Fatalf("expected dramaAttachmentHeader preserved for non-H3 model")
 	}
 }
+
+func TestApplySegmentPromptOmitNarrationDialogue(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		promptText string
+		omit       bool
+		wantStatus string
+	}{
+		{
+			name:       "omit narration allows silent narration shot",
+			omit:       true,
+			promptText: "subject_definitions: <Subject 1> is Lin Chong from <Picture 1>.\ndetailed_description: [Shot 1] Lin Chong says: <d>[Chinese] 你来了。</d> [Shot 2] At 00:04.000, the shot cuts to a silent close-up of Lin Chong, lips closed.\noverall_soundscape: Wind.\nnon_diegetic_music: N/A",
+			wantStatus: model.DramaMediaReady,
+		},
+		{
+			name:       "omit narration still rejects missing character dialogue",
+			omit:       true,
+			promptText: "subject_definitions: <Subject 1> is Lin Chong from <Picture 1>.\ndetailed_description: [Shot 1] Silent wide shot. [Shot 2] At 00:04.000, the shot cuts to a silent close-up.\noverall_soundscape: Wind.\nnon_diegetic_music: N/A",
+			wantStatus: model.DramaPromptConflict,
+		},
+		{
+			name:       "default mode still rejects missing narration",
+			omit:       false,
+			promptText: "subject_definitions: <Subject 1> is Lin Chong from <Picture 1>.\ndetailed_description: [Shot 1] Lin Chong says: <d>[Chinese] 你来了。</d> [Shot 2] At 00:04.000, the shot cuts to a silent close-up.\noverall_soundscape: Wind.\nnon_diegetic_music: N/A",
+			wantStatus: model.DramaPromptConflict,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, _ := newDramaTestService(t)
+			proj := createTestDramaWithMedia(t, svc, DramaReviewEvery, DramaMediaManual).Project
+			runDramaTicks(t, svc, proj.ID, 12)
+			summary, _ := svc.DramaSummary("usr-drama", proj.ID)
+			episodeID := summary.Episodes[0].ID
+			shots := []model.DramaShot{
+				{ID: newID(), ProjectID: proj.ID, EpisodeID: episodeID, Position: 0, SegmentIndex: 0, Speaker: "林冲", Dialogue: "你来了。", DurationMs: 4000},
+				{ID: newID(), ProjectID: proj.ID, EpisodeID: episodeID, Position: 1, SegmentIndex: 0, Speaker: "旁白", Dialogue: "不知娘子如今过得可好。", DurationMs: 4000},
+			}
+			if _, err := svc.repo.ApplyDramaScript(episodeID, nil, map[string]any{}, shots); err != nil {
+				t.Fatal(err)
+			}
+			rows, err := svc.repo.DramaSegments(episodeID)
+			if err != nil || len(rows) == 0 {
+				t.Fatalf("expected existing segment: %v len=%d", err, len(rows))
+			}
+			seg := rows[0]
+			if _, err := svc.repo.UpdateDramaSegmentRevision(seg.ID, seg.Revision, map[string]any{"video_prompt_override": "", "prompt_status": model.DramaMediaRunning}); err != nil {
+				t.Fatal(err)
+			}
+			updatedSeg, err := svc.repo.DramaSegment(proj.ID, seg.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			payload := `{"revision":` + itoaForTest(updatedSeg.Revision) + `,"seconds":8}`
+			if tc.omit {
+				payload = `{"revision":` + itoaForTest(updatedSeg.Revision) + `,"seconds":8,"omitNarrationDialogue":true}`
+			}
+			run := &dramaRun{s: svc, project: &proj}
+			job := &model.DramaJob{ShotID: seg.ID, PayloadJSON: payload}
+			task := &model.Task{ResultJSON: `{"text":` + quoteJSONStringForTest(tc.promptText) + `}`}
+			if err := run.applySegmentPrompt(job, task); err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			got, err := svc.repo.DramaSegment(proj.ID, seg.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.PromptStatus != tc.wantStatus {
+				t.Fatalf("prompt_status = %q, want %q (error=%q)", got.PromptStatus, tc.wantStatus, got.PromptError)
+			}
+		})
+	}
+}
+
+func itoaForTest(v int64) string {
+	if v == 0 {
+		return "0"
+	}
+	var b [20]byte
+	i := len(b)
+	for v > 0 {
+		i--
+		b[i] = byte('0' + v%10)
+		v /= 10
+	}
+	return string(b[i:])
+}
+
+func quoteJSONStringForTest(s string) string {
+	s = strings.ReplaceAll(s, "\\", "\\\\")
+	s = strings.ReplaceAll(s, "\"", "\\\"")
+	s = strings.ReplaceAll(s, "\n", "\\n")
+	return "\"" + s + "\""
+}
