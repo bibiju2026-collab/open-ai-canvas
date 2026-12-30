@@ -192,3 +192,29 @@ func quoteJSONStringForTest(s string) string {
 	s = strings.ReplaceAll(s, "\n", "\\n")
 	return "\"" + s + "\""
 }
+
+func TestValidateSegmentPromptBodyOmitNarrationDialogue(t *testing.T) {
+	profile := dramaVideoProfile{}
+	screen := dramaVideoScreen{}
+	shots := []production.SegmentShot{
+		{Speaker: "林冲", Dialogue: "你来了。"},
+		{Speaker: "旁白", Dialogue: "往后报个豹子头林冲，也就够了。"},
+	}
+
+	draftOmit := dramaSegmentDraft{input: production.SegmentPromptInput{Shots: shots, OmitNarrationDialogue: true}}
+	req := DramaSegmentRequest{GenerateAudio: true}
+	segOK := model.DramaSegment{VideoPrompt: "subject_definitions: <Subject 1>\ndetailed_description: [Shot 1] <Subject 1> (S1) says: <d>[Chinese] 你来了。</d> [Shot 2] At 00:04.000, silent close-up.\noverall_soundscape: Wind.\nnon_diegetic_music: N/A"}
+	if err := validateSegmentPromptBody(DramaSettings{}, profile, draftOmit, segOK, &req, screen, false, 1); err != nil {
+		t.Fatalf("omit narration should pass video validation when only narration is omitted: %v", err)
+	}
+
+	segMissingChar := model.DramaSegment{VideoPrompt: "subject_definitions: <Subject 1>\ndetailed_description: [Shot 1] Silent shot.\noverall_soundscape: Wind.\nnon_diegetic_music: N/A"}
+	if err := validateSegmentPromptBody(DramaSettings{}, profile, draftOmit, segMissingChar, &req, screen, false, 1); err == nil {
+		t.Fatal("omit narration must still reject missing character dialogue on video submission")
+	}
+
+	draftDefault := dramaSegmentDraft{input: production.SegmentPromptInput{Shots: shots, OmitNarrationDialogue: false}}
+	if err := validateSegmentPromptBody(DramaSettings{}, profile, draftDefault, segOK, &req, screen, false, 1); err == nil {
+		t.Fatal("default mode must still reject missing narration on video submission")
+	}
+}

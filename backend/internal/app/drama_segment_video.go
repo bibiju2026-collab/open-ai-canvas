@@ -210,7 +210,42 @@ func (d dramaSegmentDraft) requestSeconds(settings DramaSettings, model producti
 	return limits.RequestSeconds(d.view.DurationMs, model)
 }
 
+func filterNonNarrationShots(shots []production.SegmentShot) []production.SegmentShot {
+	filtered := make([]production.SegmentShot, 0, len(shots))
+	for _, shot := range shots {
+		if production.IsNarrator(shot.Speaker) {
+			continue
+		}
+		filtered = append(filtered, shot)
+	}
+	return filtered
+}
+
+func (s *Service) segmentOmitsNarrationDialogue(projectID, userID, episodeID, segmentID string, settings DramaSettings) bool {
+	if settings.PromptSkill != nil && userID != "" {
+		if skill, err := s.dramaWritingSkillForStep(userID, settings.PromptSkill, DramaStepPrompt, "视频提示词", nil); err == nil && production.WritingSkillOmitsNarrationDialogue(skill) {
+			return true
+		}
+	}
+	if projectID != "" && episodeID != "" && segmentID != "" {
+		if jobs, err := s.repo.RecentDramaSegmentJobs(projectID, episodeID); err == nil {
+			for _, j := range jobs {
+				if j.ShotID == segmentID && j.Kind == model.DramaJobSegmentPrompt && j.Status == model.DramaJobSucceeded {
+					var p dramaRevisionPayload
+					if json.Unmarshal([]byte(j.PayloadJSON), &p) == nil && p.OmitNarrationDialogue {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
+}
+
 func (s *Service) prepareDramaSegment(settings DramaSettings, draft dramaSegmentDraft, segment model.DramaSegment, previous *model.DramaSegment, casts map[string]model.DramaCast) (DramaSegmentRequest, []any, []any, error) {
+	if !draft.input.OmitNarrationDialogue && segment.ProjectID != "" && segment.EpisodeID != "" && segment.ID != "" {
+		draft.input.OmitNarrationDialogue = s.segmentOmitsNarrationDialogue(segment.ProjectID, "", segment.EpisodeID, segment.ID, settings)
+	}
 	preparation := dramaSegmentPreparation{videoProfile: s.dramaVideoProfile, resource: s.repo.Resource, speakerIndex: dramaSpeakerIndex(casts)}
 	return preparation.prepare(settings, draft, segment, previous, casts)
 }
@@ -470,7 +505,11 @@ func validateSegmentPromptBody(settings DramaSettings, profile dramaVideoProfile
 	request.ReviewNotes = production.SegmentReviewNotes(draft.input, body, draft.world.ForbiddenElements, draft.world.AllowedExceptions)
 	missingDialogue := ""
 	if body != "" {
-		missingDialogue = production.SegmentDialogueIssue(draft.input.Shots, body)
+		dialogueShots := draft.input.Shots
+		if draft.input.OmitNarrationDialogue {
+			dialogueShots = filterNonNarrationShots(dialogueShots)
+		}
+		missingDialogue = production.SegmentDialogueIssue(dialogueShots, body)
 		if missingDialogue != "" {
 			request.ReviewNotes = append(request.ReviewNotes, missingDialogue)
 		}
@@ -852,6 +891,7 @@ func (r *dramaRun) submitSegmentVideo(job *model.DramaJob) (*model.Task, bool, e
 		if strings.TrimSpace(payload.SafeRewritePrompt) != "" {
 			effectiveSegment.VideoPromptOverride = payload.SafeRewritePrompt
 		}
+		draft.input.OmitNarrationDialogue = r.s.segmentOmitsNarrationDialogue(r.project.ID, r.project.UserID, episode.ID, segment.ID, r.settings)
 		request, refs, audios, err := r.s.prepareDramaSegment(r.settings, draft, effectiveSegment, previous, casts)
 		if err != nil {
 			return nil, false, dramaReject(err)
