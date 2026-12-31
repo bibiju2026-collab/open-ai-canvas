@@ -29,10 +29,27 @@ func TestH3SentPictureCount(t *testing.T) {
 	if r.h3PictureCount() != 2 {
 		t.Fatal("作为参考图发送的尾帧应占第一位")
 	}
+	svc, _ := newDramaTestService(t)
+	proj := createTestDramaWithMedia(t, svc, DramaReviewEvery, DramaMediaManual).Project
+	runDramaTicks(t, svc, proj.ID, 12)
+	summary, _ := svc.DramaSummary("usr-drama", proj.ID)
+	episodeID := summary.Episodes[0].ID
+	shots := []model.DramaShot{
+		{ID: newID(), ProjectID: proj.ID, EpisodeID: episodeID, Position: 0, SegmentIndex: 0, Speaker: "林冲", Dialogue: "你来了。", DurationMs: 4000},
+	}
+	if _, err := svc.repo.ApplyDramaScript(episodeID, nil, map[string]any{}, shots); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := svc.repo.DramaSegments(episodeID)
+	if err != nil || len(rows) == 0 {
+		t.Fatalf("expected existing segment: %v len=%d", err, len(rows))
+	}
+	seg := rows[0]
 	n := 1
-	job := &model.DramaJob{PayloadJSON: `{"h3Pictures":1}`}
+	run := &dramaRun{s: svc, project: &proj}
+	job := &model.DramaJob{ShotID: seg.ID, PayloadJSON: `{"revision":` + itoaForTest(seg.Revision) + `,"h3Pictures":1}`}
 	task := &model.Task{ResultJSON: `{"text":"subject_definitions: Picture 2 is a traveler standing in the field."}`}
-	if err := (&dramaRun{}).applySegmentPrompt(job, task); err == nil || !strings.Contains(err.Error(), "Picture 2") {
+	if err := run.applySegmentPrompt(job, task); err == nil || !strings.Contains(err.Error(), "Picture 2") {
 		t.Fatalf("仅有 %d 张图片时未拒绝越界引用: %v", n, err)
 	}
 }

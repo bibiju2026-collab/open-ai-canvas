@@ -6,7 +6,7 @@ ARG GOPROXY=https://proxy.golang.org,direct
 ENV GOPROXY=$GOPROXY
 
 RUN --mount=type=cache,target=/var/cache/apk \
-    sed -i 's|dl-cdn.alpinelinux.org|mirrors.aliyun.com|g' /etc/apk/repositories \
+    sed -i 's|dl-cdn.alpinelinux.org|mirrors.cloud.tencent.com|g' /etc/apk/repositories \
     && apk add --no-cache nodejs unzip zip
 
 WORKDIR /src
@@ -29,7 +29,7 @@ FROM alpine:3.22 AS payment-package-smoke
 ARG TARGETOS
 ARG TARGETARCH
 RUN --mount=type=cache,target=/var/cache/apk \
-    sed -i 's|dl-cdn.alpinelinux.org|mirrors.aliyun.com|g' /etc/apk/repositories \
+    sed -i 's|dl-cdn.alpinelinux.org|mirrors.cloud.tencent.com|g' /etc/apk/repositories \
     && apk add --no-cache unzip
 COPY --from=payment-package-build /src/plugin-packages/*.yingce-plugin /src/plugin-packages/verify-payment-packages.sh /app/plugin-packages/
 RUN PAYMENT_PLUGIN_SMOKE_TEST=1 \
@@ -41,7 +41,7 @@ ARG GOPROXY=https://proxy.golang.org,direct
 ENV GOPROXY=$GOPROXY
 
 RUN --mount=type=cache,target=/var/cache/apk \
-    sed -i 's|dl-cdn.alpinelinux.org|mirrors.aliyun.com|g' /etc/apk/repositories \
+    sed -i 's|dl-cdn.alpinelinux.org|mirrors.cloud.tencent.com|g' /etc/apk/repositories \
     && apk add --no-cache build-base
 
 WORKDIR /src/backend
@@ -75,7 +75,7 @@ FROM node:22.19-alpine
 
 # ffmpeg/ffprobe：短剧抽取剧情段视频最后一帧、时间线合成成片与视频播放转码。
 RUN --mount=type=cache,target=/var/cache/apk \
-    sed -i 's|dl-cdn.alpinelinux.org|mirrors.aliyun.com|g' /etc/apk/repositories \
+    sed -i 's|dl-cdn.alpinelinux.org|mirrors.cloud.tencent.com|g' /etc/apk/repositories \
     && apk add --no-cache ca-certificates tzdata wget ffmpeg postgresql17-client \
     && addgroup -S app \
     && adduser -S app -G app
